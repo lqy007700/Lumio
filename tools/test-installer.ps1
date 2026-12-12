@@ -10,6 +10,10 @@ $app = Join-Path $install 'Lumio.exe'
 $uninstall = Join-Path $install 'unins000.exe'
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{CFBE98AA-8201-48BD-9F81-F18665F351B4}_is1'
+function Test-LumioStartup {
+    if (!(Test-Path -LiteralPath $run)) { return $false }
+    return (Get-Item -LiteralPath $run).GetValueNames() -contains 'Lumio'
+}
 function Invoke-Installer([string]$File) {
     $p = Start-Process -FilePath $File -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
@@ -25,10 +29,11 @@ foreach ($operation in 'Install','Reinstall') {
     }
     Write-Host "$operation verified"
 }
-if (Get-ItemPropertyValue -Path $run -Name Lumio -ErrorAction SilentlyContinue) { throw 'Unexpected startup change' }
+if (Test-LumioStartup) { throw 'Unexpected startup change' }
 if (!(Test-Path $run)) { New-Item -Path $run -Force | Out-Null }
 Set-ItemProperty -Path $run -Name Lumio -Value "`"$app`" --background"
+if (!(Test-LumioStartup)) { throw 'Startup entry was not created for the uninstall test' }
 Invoke-Installer $uninstall
 if ((Test-Path $app) -or (Test-Path $registration) -or (Test-Path $shortcut) -or
-    (Get-ItemPropertyValue -Path $run -Name Lumio -ErrorAction SilentlyContinue)) { throw 'Uninstall cleanup failed' }
+    (Test-LumioStartup)) { throw 'Uninstall cleanup failed' }
 Write-Host 'Uninstall verified'
