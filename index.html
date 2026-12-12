@@ -1,0 +1,559 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lumio · 屏幕亮度</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+[hidden]{display:none!important}
+.lumio{
+  --ink:#20242e;--muted:#68707e;--paper:rgba(248,249,252,.96);--tile:#fff;
+  --line:rgba(40,48,70,.09);--hover:rgba(85,100,130,.09);--edge:rgba(255,255,255,.85);
+  --orange:#fa8c30;--blue:#4286ee;--off:#ccd1da;--soft:#eef1f6;
+  color:var(--ink);font:14px/1.45 'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI','Microsoft YaHei',sans-serif;
+  letter-spacing:normal;text-align:left;user-select:none;-webkit-tap-highlight-color:transparent;isolation:isolate;
+}
+.lumio.dark{
+  --ink:#f5f6fc;--muted:#b5bdce;--paper:rgba(31,34,43,.98);--tile:#2d313e;
+  --line:#ffffff15;--hover:#ffffff12;--edge:#ffffff26;--off:#646a76;--soft:#393e4b;
+}
+.desktop{
+  position:relative;display:grid;place-items:end;grid-template-columns:minmax(0,1fr);overflow:hidden;min-height:max(480px,var(--stage,532px));
+  padding:16px 16px 60px;border-radius:var(--radius,16px);background:#d1dffa;isolation:isolate;
+}
+.standalone .desktop{border-radius:0}
+.wallpaper{position:absolute;inset:0;width:100%;height:100%;z-index:-1;transition:filter .35s}
+.dark .wallpaper{filter:brightness(.42) saturate(1.25)}
+.lumio button,.lumio input{font:inherit;color:inherit;letter-spacing:inherit;cursor:pointer;margin:0}
+.lumio button{border:none;background:transparent;padding:0;display:inline-flex;align-items:center;justify-content:center;transition:background .16s,transform .15s,box-shadow .16s}
+.lumio button:focus-visible,.lumio input:focus-visible{outline:3px solid #4896ff;outline-offset:3px}
+.lumio button:active{transform:scale(.966)}
+.ico{height:20px;width:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.panel{
+  border:1px solid var(--edge);background:var(--paper);backdrop-filter:blur(32px);
+  box-shadow:0 28px 60px -18px #2b416747,0 8px 24px -8px #36446427,0 0 0 1px #2134500a;
+}
+.panel{position:relative;width:min(382px,100%);min-width:0;border-radius:22px;padding:12px;transform-origin:bottom right;animation:enter .18s ease-out}
+@keyframes enter{from{opacity:0;transform:translateY(7px) scale(.99)}}
+.tile-top,.row,.between{display:flex;align-items:center}
+.lumio #prefs{position:absolute;top:10px;right:10px;border-radius:50%;background:#ffffff36}
+.lumio #prefs:hover{background:#ffffff61}
+.lumio #prefs .ico{width:18px;height:18px}
+.lumio .icon-btn{width:34px;height:34px;border-radius:10px}
+.lumio .icon-btn:hover,.lumio .item:hover,.lumio .minor:hover,.lumio .sub:hover{background:var(--hover)}
+.hero{height:183px;position:relative;isolation:isolate;overflow:hidden;border-radius:17px;background:#ffdfa4;color:#462a1a;box-shadow:inset 0 0 0 1px #852d0908}
+.landscape{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.hero.dusk .value,.hero.dusk .display{text-shadow:0 1px 5px #1628424a}
+.hero.dusk{color:#fffaf1}.hero.dusk:before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,#0a16313d,transparent 52%)}
+.lumio .display{position:absolute;top:12px;left:12px;gap:7px;padding:5px 7px;border-radius:8px;font-weight:550;font-size:14px;max-width:calc(100% - 30px)}
+.lumio .display:hover,.display[aria-expanded=true]{background:#ffffff38}
+.display .ico{width:18px;height:18px;stroke-width:1.85}
+.display .chev,.chev{width:15px;height:15px;stroke-width:2;transition:transform .2s}
+[aria-expanded=true] .chev{transform:rotate(180deg)}
+.value{position:absolute;top:40px;left:17px;line-height:1.06;font-family:'Segoe UI Variable Display','Segoe UI',sans-serif;font-size:54px;font-weight:600;letter-spacing:-3px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:5px}
+.value small{font-size:29px;letter-spacing:-1px;font-weight:500}
+.light-controls{position:absolute;bottom:10px;left:10px;right:10px;display:flex;align-items:center;gap:7px;color:white}
+.light-controls button{height:39px;width:34px;flex:none;border-radius:10px}
+.light-controls button:hover{background:#ffffff22}
+.light-controls .ico{height:19px;width:19px;stroke-width:2}
+.light-controls button:last-child .ico{height:25px;width:25px;stroke-width:1.9}
+.lumio #brightness:focus-visible{outline:2px solid #ffffffcb;outline-offset:0}
+.lumio .range{--filled:white;--empty:#ffffff59;--at:72%;appearance:none;min-width:0;width:100%;height:38px;touch-action:pan-y;border:0;border-radius:8px;background:transparent;padding:0}
+.range::-webkit-slider-runnable-track{height:7px;border-radius:10px;background:linear-gradient(to right,var(--filled) var(--at),var(--empty) var(--at))}
+.range::-moz-range-track{height:7px;border-radius:10px;background:linear-gradient(to right,var(--filled) var(--at),var(--empty) var(--at))}
+.range::-webkit-slider-thumb{appearance:none;width:21px;height:21px;border-radius:50%;background:white;box-shadow:0 2px 6px #23160a38,0 0 0 1px #4622000a;margin-top:-7px;transition:transform .14s}
+.range::-moz-range-thumb{width:21px;height:21px;border:0;border-radius:50%;background:white;box-shadow:0 2px 6px #23160a38}
+.range:hover::-webkit-slider-thumb{transform:scale(1.09)}
+.range:active::-webkit-slider-thumb{transform:scale(.94)}
+.features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+.tile,.lumio .power{background:var(--tile);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 5px #2b415309,0 1px 1px #2b415305}
+.tile{padding:13px 14px 9px;position:relative;--accent:var(--orange)}
+.tile.awake{--accent:var(--blue)}
+.between,.tile-top,.row{justify-content:space-between}
+.badge{display:grid;place-items:center;height:34px;width:34px;border-radius:11px;color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,transparent)}
+.badge .ico{width:23px;height:23px;stroke-width:1.9}
+.lumio .switch{position:relative;width:42px;height:24px;border-radius:20px;background:var(--off);flex:none}
+.switch:before{content:'';position:absolute;inset:-7px -5px}
+.switch:after{content:'';position:absolute;background:white;width:18px;height:18px;left:3px;top:3px;border-radius:50%;transition:transform .23s cubic-bezier(.2,.85,.3,1.24);box-shadow:0 1px 4px #0002}
+.lumio .switch[aria-checked=true]{background:var(--accent,var(--blue))}
+.switch[aria-checked=true]:after{transform:translateX(18px)}
+.switch:hover{box-shadow:0 0 0 4px var(--hover)}
+.lumio .name{display:block;font-size:16px;font-weight:600;line-height:24px;margin:8px 0 0;text-align:left}
+.lumio .sub{color:var(--muted);font-size:13px;gap:4px;padding:4px 5px;border-radius:6px;margin-left:-5px;line-height:19px;white-space:nowrap}
+.lumio .power{width:100%;height:48px;font-size:15px;gap:9px;font-weight:550;border-radius:14px}
+.lumio .power:hover{box-shadow:0 3px 11px #2b415315;background:color-mix(in srgb,var(--tile) 94%,#96a6be)}
+.lumio .power:active{transform:scale(.99)}
+.taskbar{
+  position:absolute;inset:auto 0 0;height:48px;padding:0 17px;display:flex;align-items:center;justify-content:flex-end;
+  gap:9px;background:color-mix(in srgb,var(--paper) 82%,transparent);backdrop-filter:blur(22px);border-top:1px solid var(--edge);
+}
+.taskbar .ico{width:17px;height:17px;stroke-width:1.8}
+.taskbar .system{display:flex;align-items:center;gap:7px;padding:0 4px}
+.taskbar time{font-size:12px;font-variant-numeric:tabular-nums;text-align:right;line-height:16px;white-space:pre-line}
+.lumio .tray{border-radius:7px;width:36px;height:36px;position:relative}
+.tray .logo{height:22px;width:22px;transition:transform .18s}
+.lumio .tray:hover,.lumio .tray[aria-expanded=true]{background:var(--tile);box-shadow:0 1px 3px #21345012}
+.tray:hover .logo{transform:rotate(15deg)}
+.tray[aria-expanded=true]:after{content:'';position:absolute;bottom:0;width:14px;height:3px;border-radius:4px;background:var(--orange)}
+
+.pop{position:absolute;z-index:3;padding:8px;border-radius:15px;background:var(--tile);border:1px solid var(--line);box-shadow:0 12px 36px #17233826,0 3px 6px #1723380a;animation:enter .16s ease-out}
+#screens{left:24px;top:61px;width:min(235px,85%)}
+#comfort,#duration{bottom:115px;width:min(270px,calc(100% - 32px));padding:16px}
+#comfort{left:18px}#duration{right:18px;width:min(204px,calc(100% - 32px));padding:7px}
+.lumio .item{width:100%;border-radius:9px;min-height:38px;gap:9px;padding:7px 10px;justify-content:flex-start;font-size:14px}
+.item .ico{width:17px;height:17px}
+.item .check{margin-left:auto;color:var(--blue);visibility:hidden}
+.item[aria-pressed=true] .check{visibility:visible}
+.menu-title{color:var(--muted);font-size:12px;margin:5px 10px}
+.lumio .warm-range{--filled:var(--orange);--empty:var(--soft);margin:5px 0 0}
+.lumio .warm-range::-webkit-slider-thumb{box-shadow:0 1px 6px #42200038,0 0 0 1px #0001}
+.hint{font-size:12px;color:var(--muted)}
+.overlay{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#10172d45;backdrop-filter:blur(6px);border-radius:inherit;padding:18px;animation:enter .16s ease}
+.dialog{border-radius:19px;background:var(--tile);box-shadow:0 14px 26px #1e2a4024;width:100%;padding:18px 20px 20px}
+.dialog h2{font-size:18px;line-height:1.5;margin:0;font-weight:600}
+.dialog .row{gap:10px;margin-top:18px}
+.dialog .icon-btn{margin-right:-6px;color:var(--muted)}
+.choices{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--soft)}
+.lumio .choice{font-size:13px;padding:5px 10px;border-radius:8px;color:var(--muted)}
+.lumio .choice[aria-pressed=true]{background:var(--tile);box-shadow:0 1px 4px #1c2e4c22;color:var(--ink)}
+.note{border-top:1px solid var(--line);margin:20px 0 0;padding-top:15px;line-height:1.7}
+#countdown{text-align:center;max-width:306px;padding:24px 20px 20px}
+#countdown p{margin:7px 0 22px;color:var(--muted);font-size:13px}
+.ring{border-radius:50%;margin:0 auto 16px;width:62px;height:62px;padding:4px;background:conic-gradient(var(--orange) var(--remaining,100%),var(--soft) 0)}
+.ring strong{border-radius:50%;display:grid;place-items:center;background:var(--tile);height:100%;font-size:25px;font-weight:600}
+.lumio .minor,.lumio .primary{padding:10px 14px;border-radius:10px;flex:1;font-weight:550;background:var(--soft)}
+.lumio .primary{background:var(--ink);color:var(--tile)}
+.lumio .primary:hover{opacity:.87}
+.lumio .asleep{position:absolute;inset:0;background:#050609;z-index:6;color:white;flex-direction:column;gap:14px;width:100%;height:100%;animation:fade .35s}
+.lumio .asleep:active{transform:none}
+.asleep span{color:#aeb5c2;font-size:13px}
+.asleep .ico{width:36px;height:36px;stroke-width:1.4;color:#8992a3}
+@keyframes fade{from{opacity:0}}
+@media(max-width:430px){.desktop{padding:16px 12px 60px}.panel{padding:10px;border-radius:20px}.tile{padding:13px 12px 10px}.features{gap:9px;margin:10px 0}.hero{height:clamp(168px,49vw,183px)}.value{font-size:52px;top:40px}.lumio .display{top:11px}.value small{font-size:25px}.light-controls{bottom:9px;gap:4px;left:8px;right:8px}.lumio .sub{font-size:12px;gap:1px}.lumio .name{margin-top:10px;font-size:15px}.dialog{padding:16px}.lumio .choice{padding:5px 7px}#screens{top:58px;left:22px}#comfort,#duration{bottom:112px}}
+@media(max-width:350px){.desktop{padding:9px 9px 58px}.tile{padding:10px 8px}.badge{width:32px;height:32px}.lumio .choice{padding:5px}.overlay{padding:9px}.lumio .sub{font-size:11px}.value{font-size:48px}.dialog .row{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.lumio *,.lumio *:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="lumio" aria-label="Lumio 界面原型">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  <linearGradient id="amber" x1="0" y1="0" x2=".65" y2="1"><stop stop-color="#ffc13a"/><stop offset="1" stop-color="#ff7625"/></linearGradient>
+  <symbol id="logo" viewBox="0 0 32 32"><g stroke="url(#amber)" stroke-width="3.3" stroke-linecap="round"><path d="M16 2v3.2M16 26.8V30M2 16h3.2m21.6 0H30M6.1 6.1l2.25 2.25m15.3 15.3 2.25 2.25m0-19.8-2.25 2.25m-15.3 15.3L6.1 25.9"/></g><circle cx="16" cy="16" r="7.85" fill="url(#amber)"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><path d="M9.6 3.6 10.2 2h3.6l.6 1.6.2 1.1 2 .95 1.1-.43 1.4-.2 1.9 3.2-.95 1.3-.85.76v3.45l.85.76.95 1.3-1.9 3.2-1.4-.2-1.1-.43-2 .95-.2 1.1-.6 1.6h-3.6l-.6-1.6-.2-1.1-2-.95-1.1.43-1.4.2-1.9-3.2.95-1.3.85-.76v-3.45l-.85-.76L3 8.22l1.9-3.2 1.4.2 1.1.43 2-.95Z" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.35"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="m5.5 5.5 13 13m0-13-13 13"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="14" rx="2.5"/><path d="M12 17.5V21m-4 0h8"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.4"/><path d="M12 1.7V4m0 16v2.3M1.7 12H4m16 0h2.3M4.7 4.7l1.6 1.6m11.4 11.4 1.6 1.6m0-14.6-1.6 1.6M6.3 17.7l-1.6 1.6"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M1.5 12S5.1 4.8 12 4.8 22.5 12 22.5 12 18.9 19.2 12 19.2 1.5 12 1.5 12Z"/><circle cx="12" cy="12" r="3.25"/></symbol>
+  <symbol id="cup" viewBox="0 0 24 24"><path d="M3 9h14v6.5A4.5 4.5 0 0 1 12.5 20h-5A4.5 4.5 0 0 1 3 15.5ZM17 10h2a3 3 0 0 1 0 6h-2M6 5.5V3m4 2.5V2m4 3.5V3"/></symbol>
+  <symbol id="off" viewBox="0 0 24 24"><path d="M12 2v9M7.2 5.4a9 9 0 1 0 9.6 0" stroke-width="2"/></symbol>
+  <symbol id="tick" viewBox="0 0 24 24"><path d="m4.5 12 5 5 10-10" stroke-width="2.3"/></symbol>
+</defs></svg>
+<div class="desktop">
+<svg class="wallpaper" viewBox="0 0 1200 850" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <defs>
+  <linearGradient id="sky" x2=".92" y2="1"><stop stop-color="#eef6ff"/><stop offset=".44" stop-color="#cddff9"/><stop offset=".83" stop-color="#aeccf6"/><stop offset="1" stop-color="#d6d2f4"/></linearGradient>
+  <linearGradient id="fold" x1=".3" y1="0" x2=".6" y2=".97"><stop stop-color="#f6f8ff"/><stop offset=".15" stop-color="#e0e9ff"/><stop offset=".44" stop-color="#b8cef8"/><stop offset="1" stop-color="#829dee"/></linearGradient>
+  <linearGradient id="silk" x1=".36" y1=".04" x2=".56" y2=".98"><stop stop-color="#ffffff"/><stop offset=".19" stop-color="#e4ecff"/><stop offset=".63" stop-color="#bacaef"/><stop offset="1" stop-color="#8fa9eb"/></linearGradient>
+  <linearGradient id="ribbon" x1=".32" y1=".25" x2=".7" y2=".76"><stop stop-color="#c1d5ff"/><stop offset=".42" stop-color="#a6c4f5"/><stop offset="1" stop-color="#e1dbff"/></linearGradient>
+  <filter id="soften"><feGaussianBlur stdDeviation="3"/></filter>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h1200v850H0Z"/>
+ <g filter="url(#soften)">
+  <path fill="url(#fold)" opacity=".68" d="M-30 330C290 373 495 801 883 462 1050 316 1135 39 1250 18v882H-30Z"/>
+  <path fill="url(#silk)" opacity=".65" d="M-30 631C258 647 391 922 819 479 948 345 1130 213 1240 206v695H-30Z"/>
+  <path fill="url(#ribbon)" opacity=".8" d="M-40 434C226 461 311 706 556 699 862 690 965 292 1260 329v590H-40Z"/>
+  <path fill="url(#silk)" opacity=".83" d="M-40 515C350 514 359 893 709 686 939 550 1031 514 1240 541v360H-40Z"/>
+  <path fill="url(#fold)" opacity=".47" d="M-50 695C360 540 427 1068 1250 623v290H-50Z"/>
+ </g>
+</svg>
+<section class="panel" id="controls" aria-label="Lumio 控制面板">
+ <section class="hero" aria-label="屏幕亮度">
+  <svg class="landscape" viewBox="0 0 390 202" preserveAspectRatio="none" aria-hidden="true">
+   <defs>
+    <linearGradient id="dawn" x1=".22" y1="0" x2=".5" y2=".72"><stop stop-color="#ffebc9"/><stop offset=".47" stop-color="#ffcf91"/><stop offset=".77" stop-color="#ffb46a"/><stop offset="1" stop-color="#ff9755"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fffde1"/><stop offset=".24" stop-color="#fff3ae" stop-opacity=".97"/><stop offset=".53" stop-color="#ffe394" stop-opacity=".62"/><stop offset="1" stop-color="#ffe39c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sunface" x2="0" y2="1"><stop stop-color="#fffff9"/><stop offset="1" stop-color="#fff8ca"/></linearGradient>
+    <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#ffde96"/><stop offset=".35" stop-color="#ffad5c"/><stop offset="1" stop-color="#d76b3a"/></linearGradient>
+    <linearGradient id="ridge" x2=".92" y2=".3"><stop stop-color="#f5954b"/><stop offset=".58" stop-color="#f89141"/><stop offset="1" stop-color="#ffc571"/></linearGradient>
+    <linearGradient id="distant" x1=".15" x2="1" y2=".2"><stop stop-color="#ffc36b"/><stop offset=".95" stop-color="#ed8547"/></linearGradient>
+    <linearGradient id="bank" x2="1" y2=".1"><stop stop-color="#ffad54"/><stop offset="1" stop-color="#c95731"/></linearGradient>
+    <linearGradient id="shade" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#823623" stop-opacity="0"/><stop offset="1" stop-color="#642821" stop-opacity=".6"/></linearGradient>
+    <linearGradient id="mist" x2="1" y2=".2"><stop stop-color="#ffeacd"/><stop offset="1" stop-color="#ffeacd" stop-opacity="0"/></linearGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" stitchTiles="stitch"/></filter>
+    <linearGradient id="twilight" x1=".25" x2=".5" y2=".95">
+     <stop stop-color="#142550"/><stop offset=".57" stop-color="#385599"/><stop offset="1" stop-color="#b5a0dc"/>
+    </linearGradient>
+    <radialGradient id="halo"><stop stop-color="#fff9ee" stop-opacity=".62"/><stop offset="1" stop-color="#b6c9ff" stop-opacity="0"/></radialGradient>
+    <filter id="moonlight" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+     <feColorMatrix type="saturate" values="0"/>
+     <feComponentTransfer>
+      <feFuncR type="table" tableValues=".02 .05 .07 .09 .13 .18 .25 .34 .5 .68 .96"/>
+      <feFuncG type="table" tableValues=".05 .09 .13 .17 .23 .29 .36 .47 .6 .73 .94"/>
+      <feFuncB type="table" tableValues=".13 .20 .27 .34 .45 .52 .66 .76 .88 .96 1"/>
+     </feComponentTransfer>
+    </filter>
+    <path id="pine" d="M0 0-1.3 6-.7 5.6-2.5 10l1.3-.7-2.6 5.3 1.8-.8-3.1 5.4 2-.8-3.4 5.1 5.9-.7v2.7H.7v-2.7l5.8.7-3.4-5.1 2.1.8L2 13.8l1.8.8L1.4 9.3l1.2.7L.8 5.6l.6.4Z"/>
+   </defs>
+   <path fill="url(#dawn)" d="M0 0h390v202H0z"/>
+   <path fill="url(#mist)" d="M0 0h205v132H0z"/>
+   <g id="orb"><circle cx="281" cy="76" r="127" fill="url(#glow)"/><circle cx="281" cy="76" r="51" fill="#fffbd1" opacity=".15"/><circle cx="281" cy="76" r="31" fill="url(#sunface)"/></g>
+   <g fill="#fffbe2" opacity=".64">
+    <path d="M100 75q7-3 14-2 14-10 26-4 11-3 22 4l40 2Z"/><path d="M164 59q14-2 20-1 8-4 16-1l18 2Z"/>
+    <path d="M309 48q14-3 23-2 9-5 17-3 12-11 27-7 7-5 16-4v15Z"/><path d="M303 55q21-3 35 0Z"/>
+   </g>
+   <g id="birds" fill="none" stroke="#965423" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" opacity=".8"><path d="M211 41q4 0 6.5 3.4 1.1-4.3 6.1-6.1"/><path d="M228 50q2.8-.5 4.8 2 1.3-3 4-3.6M196 51q2.5-.2 4.2 2.1 1-2.5 3.8-3.4" stroke-width="1.15"/></g>
+   <g id="terrain">
+   <path fill="#ffb556" opacity=".55" d="M0 119 39 111Q60 102 84 109T143 100L176 80Q182 78 189 82L205 88 212 87 238 99 262 106 286 122H0Z"/>
+   <path fill="url(#distant)" opacity=".78" d="M187 125 234 110Q248 102 260 103T304 92Q319 89 330 80L365 66Q377 65 390 57V129Z"/>
+   <path fill="url(#ridge)" d="M0 104Q15 103 34 109T69 114L112 106Q130 103 154 107L175 109 196 115Q210 119 250 122V134H0Z"/>
+   <path fill="url(#bank)" d="M246 124Q263 117 282 114T315 102Q322 99 331 99T355 91L390 76V130Z"/>
+   <path fill="url(#lake)" d="M0 123h390v79H0z"/>
+   <g id="reflections" fill="#fff6bc"/>
+   <path fill="#e77639" d="M0 116Q20 113 48 119T100 118Q121 116 150 123T191 129L211 132H0Z"/>
+   <path fill="#d46332" d="M390 96 368 103 350 111 324 117Q316 123 302 123L274 129 390 130Z"/>
+   <g id="forest"/>
+   <path fill="#c0552b" d="M0 122C41 122 53 138 86 138Q114 138 142 146L170 150 0 158Z"/>
+   <path fill="#ad4528" d="M390 107Q375 109 365 118T334 132L309 137 291 141 390 144Z"/>
+   <path fill="#a43f23" d="M0 136Q33 139 55 152T125 167L190 185 261 202H0Z"/>
+   <path fill="#8e3928" d="M390 128C354 140 348 156 307 166S253 187 181 202H390Z"/>
+   <g id="trees"/>
+   <path fill="url(#shade)" d="M0 135h390v67H0z"/>
+   </g>
+   <g id="night" opacity="0">
+    <path fill="url(#twilight)" d="M0 0h390v202H0z"/>
+    <g id="stars" fill="#fff"/>
+    <g id="moon"><circle cx="281" cy="56" r="76" fill="url(#halo)"/>
+    <path fill="#fffbe2" d="M289 33a24 24 0 1 0 15 34A24 24 0 0 1 289 33"/></g>
+    <use href="#terrain" filter="url(#moonlight)"/>
+   </g>
+   <path filter="url(#grain)" opacity=".115" style="mix-blend-mode:soft-light" d="M0 0h390v202H0z"/>
+  </svg>
+
+  <button class="display" aria-controls="screens" aria-expanded="false" id="display"><svg class="ico"><use href="#monitor"/></svg><span id="displayName">内置显示屏</span><svg class="ico chev"><use href="#down"/></svg></button>
+  <button class="icon-btn" id="prefs" aria-label="设置" title="设置"><svg class="ico"><use href="#gear"/></svg></button>
+  <div class="value" aria-hidden="true"><span id="number">72</span><small>%</small></div>
+  <div class="light-controls">
+   <button id="less" aria-label="降低亮度" title="降低 5%"><svg class="ico"><use href="#sun"/></svg></button>
+   <input id="brightness" class="range" type="range" min="0" max="100" value="72" aria-label="屏幕亮度">
+   <button id="more" aria-label="提高亮度" title="提高 5%"><svg class="ico"><use href="#sun"/></svg></button>
+  </div>
+ </section>
+ <div class="features">
+  <section class="tile">
+   <div class="tile-top"><div class="badge"><svg class="ico"><use href="#eye"/></svg></div><button class="switch" id="eyeSwitch" role="switch" aria-checked="true" aria-label="护眼模式"></button></div>
+   <button class="name" data-for="eyeSwitch">护眼模式</button>
+   <button class="sub" id="editWarm" aria-expanded="false" aria-controls="comfort"><span id="intensity">暖色强度 40%</span><svg class="ico chev"><use href="#down"/></svg></button>
+  </section>
+  <section class="tile awake">
+   <div class="tile-top"><div class="badge"><svg class="ico"><use href="#cup"/></svg></div><button class="switch" id="staySwitch" role="switch" aria-checked="false" aria-label="屏幕常亮"></button></div>
+   <button class="name" data-for="staySwitch">屏幕常亮</button>
+   <button class="sub" id="editTime" aria-expanded="false" aria-controls="duration"><span id="timeLabel">持续 30 分钟</span><svg class="ico chev"><use href="#down"/></svg></button>
+  </section>
+ </div>
+ <button class="power" id="power"><svg class="ico"><use href="#off"/></svg>关闭显示器</button>
+ <div class="pop" id="screens" hidden><p class="menu-title">选择显示器</p></div>
+ <div class="pop" id="comfort" hidden>
+  <div class="between"><label for="warmth">暖色强度</label><strong id="warmValue">40%</strong></div>
+  <input class="range warm-range" type="range" id="warmth" min="0" max="100" value="40">
+  <div class="between hint"><span>自然</span><span>更暖</span></div>
+ </div>
+ <div class="pop" id="duration" hidden><p class="menu-title">常亮时长</p></div>
+ <div class="overlay" hidden>
+  <section class="dialog" id="settings" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+   <div class="between"><h2 id="settingsTitle">设置</h2><button class="icon-btn" id="back" aria-label="关闭设置"><svg class="ico"><use href="#x"/></svg></button></div>
+   <div class="row"><span>外观</span><div class="choices" id="appearance"><button class="choice" aria-pressed="true">浅色</button><button class="choice" aria-pressed="false">深色</button><button class="choice" aria-pressed="false">系统</button></div></div>
+   <div class="row"><span>滚轮调节亮度</span><button class="switch" role="switch" aria-label="滚轮调节亮度" aria-checked="true" id="wheelSwitch"></button></div>
+   <div class="row"><span>关屏倒计时</span><div class="choices" id="delays"><button class="choice" aria-pressed="true">3 秒</button><button class="choice" aria-pressed="false">5 秒</button><button class="choice" aria-pressed="false">10 秒</button></div></div>
+   <p class="hint note">这是 Lumio 交互原型。显示器和操作效果均为模拟，设置仅在本次预览中有效。</p>
+  </section>
+  <section class="dialog" id="countdown" role="dialog" aria-modal="true" aria-labelledby="offTitle" hidden>
+   <div class="ring"><strong id="seconds">3</strong></div>
+   <h2 id="offTitle">即将关闭显示器</h2><p>模拟关屏后，点击或按任意键唤醒</p>
+   <div class="row"><button class="minor" id="cancel">取消</button><button class="primary" id="now">立即关闭</button></div>
+  </section>
+ </div>
+</section>
+<div class="taskbar" aria-label="模拟 Windows 通知区域">
+ <svg class="ico" aria-hidden="true" style="transform:rotate(180deg)"><use href="#down"/></svg>
+ <button class="tray" aria-label="Lumio 控制面板" aria-controls="controls" aria-expanded="true"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg></button>
+ <span class="system" aria-hidden="true">
+  <svg class="ico" viewBox="0 0 24 24"><path d="M1 8a17 17 0 0 1 22 0M4 11.5a12 12 0 0 1 16 0M7 15a7.5 7.5 0 0 1 10 0"/><path fill="currentColor" d="M10 18a3.5 3.5 0 0 1 4 0l-2 2Z"/></svg>
+  <svg class="ico" viewBox="0 0 24 24"><path d="M2 9h4l5-5v16l-5-5H2zM15 9a4.5 4.5 0 0 1 0 6m3-9a8.5 8.5 0 0 1 0 12"/></svg>
+  <svg class="ico" viewBox="0 0 24 24" style="width:19px;height:19px"><rect x="1.5" y="6" width="18" height="12" rx="2.5"/><path d="M22 10v4"/><rect x="4" y="8.5" width="12" height="7" rx="1" fill="currentColor" stroke="none"/></svg>
+ </span>
+ <time aria-hidden="true"></time>
+</div>
+<button class="asleep" hidden><svg class="ico"><use href="#monitor"/></svg>显示器已关闭<span>点击或按任意键唤醒</span></button>
+</div>
+</main>
+<script>
+(() => {
+  const root = document.querySelector('.lumio');
+  const $ = selector => root.querySelector(selector);
+  const $$ = selector => [...root.querySelectorAll(selector)];
+  if (location.protocol === 'file:') {
+    root.classList.add('standalone');
+    const resize = () => root.style.setProperty('--stage', innerHeight + 'px');
+    resize();
+    window.addEventListener('resize', resize);
+  }
+
+  // A fixed seed keeps the same shoreline and reflections at every size.
+  let seed = 35;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function grove(group, start, end, step, base, size, fill) {
+    let trees = '';
+    for (let x = start; x < end; x += step * (random() + .48)) {
+      const h = size(x) * (.38 + random() * .79);
+      trees += `<use href="#pine" fill="${fill}" transform="translate(${x.toFixed(1)} ${(base(x)-h).toFixed(1)}) scale(${(h/28).toFixed(2)} ${(h/22).toFixed(2)})"/>`;
+    }
+    $(group).insertAdjacentHTML('beforeend', trees);
+  }
+  grove('#forest', 316, 393, 1.8, x => 126 - (x-316)*.38, x => 4+(x-316)*.13, '#d46332');
+  grove('#forest', 0, 115, 2.2, x => 124+Math.min(x*.22,17)+Math.max(0,x-100)*.14, x => 3+(115-x)*.09, '#c0552b');
+  grove('#trees', 337, 395, 4.1, x => 158-(x-337)*.47, x => 9+(x-337)*.65, '#8e3928');
+  grove('#trees', -2, 62, 3.8, x => 136+x*.42, x => 4+(62-x)*.38, '#a43f23');
+  let glints = '';
+  for (let i=0; i<115; i++) {
+    const y=random()*61, x=277-y*.43+(random()-.5)*(31+y*.92);
+    glints += `<rect x="${x.toFixed(1)}" y="${(123+y).toFixed(1)}" width="${(random()*16+2).toFixed(1)}" height=".9" rx=".45" opacity="${(random()*.65+.17).toFixed(2)}"/>`;
+  }
+  $('#reflections').innerHTML = glints;
+
+  let stars = '';
+  for (let i=0;i<58;i++) {
+    const x=120+random()*270, y=random()*99;
+    if (Math.hypot(x-281,y-56)>30) stars += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(.4+random()*.7).toFixed(1)}" opacity="${(.2+random()*.8).toFixed(2)}"/>`;
+  }
+  $('#stars').innerHTML = stars;
+
+  const screens = [{name:'内置显示屏', value:72}, {name:'外接显示器', value:55}];
+  let active = 0;
+  const brightness = $('#brightness'), warmth = $('#warmth');
+  const isOn = button => button.getAttribute('aria-checked') === 'true';
+  function updateRange(el, value) {
+    el.value = value;
+    el.style.setProperty('--at', el.value + '%');
+    el.setAttribute('aria-valuetext', el.value + '%');
+  }
+  function paint() {
+    const value = screens[active].value;
+    $('.tray').title = 'Lumio · ' + screens[active].name + ' ' + value + '%';
+    const warm = isOn($('#eyeSwitch')) ? +warmth.value : 0;
+    updateRange(brightness,value);
+    $('#number').textContent = value;
+    $('#orb').setAttribute('transform',`translate(0 ${(72-value)*.45})`);
+    const night = Math.max(0, Math.min(1, (54-value)/40));
+    $('#night').setAttribute('opacity', night);
+    $('#orb').style.opacity = Math.max(0, 1-night*2.1);
+    $('#birds').style.opacity = .8 * Math.max(0,1-night*2);
+    $('#moon').style.opacity = Math.min(1,Math.max(0,(night-.44)*3.5));
+    $('#moon').setAttribute('transform',`translate(0 ${Math.max(0,.85-night)*55})`);
+    $('.hero').classList.toggle('dusk', value < 35);
+    $('.landscape').style.filter = `brightness(${.85+value*.0021}) saturate(${.74+warm*.0065}) sepia(${warm*.003*night}) hue-rotate(${(40-warm)*.19*(1-night)}deg)`;
+    $('#intensity').textContent = `暖色强度 ${warmth.value}%`;
+    $('#warmValue').textContent = warmth.value+'%';
+    updateRange(warmth,warmth.value);
+  }
+  function setLight(value) {
+    screens[active].value = Math.max(0, Math.min(100, value));
+    paint();
+  }
+  brightness.oninput = () => setLight(+brightness.value);
+  $('#less').onclick = () => setLight(+brightness.value-5);
+  $('#more').onclick = () => setLight(+brightness.value+5);
+  $('.hero').addEventListener('wheel', e => {
+    if (!isOn($('#wheelSwitch')) || !e.deltaY || e.ctrlKey || !$('.overlay').hidden || current) return;
+    e.preventDefault();
+    setLight(+brightness.value - Math.sign(e.deltaY)*2);
+  }, {passive:false});
+  warmth.oninput = () => {
+    $('#eyeSwitch').setAttribute('aria-checked', 'true');
+    paint();
+  };
+
+  let current = null;
+  function dismiss(restore = false) {
+    if (!current) return;
+    current.setAttribute('aria-expanded', 'false');
+    $('#' + current.getAttribute('aria-controls')).hidden = true;
+    if (restore) current.focus({preventScroll:true});
+    current = null;
+  }
+  for (const opener of $$('.panel [aria-controls]')) {
+    const popup = $('#' + opener.getAttribute('aria-controls'));
+    opener.onclick = e => {
+      const show = current !== opener;
+      dismiss();
+      if (!show) return;
+      current = opener;
+      current.setAttribute('aria-expanded','true');
+      popup.hidden = false;
+      if (e.detail === 0) popup.querySelector('input,[aria-pressed=true]').focus();
+    };
+  }
+  document.addEventListener('pointerdown', e => {
+    if (current && !current.contains(e.target) && !e.target.closest('.pop')) dismiss();
+  });
+  document.addEventListener('focusin', e => {
+    if (current && !current.contains(e.target) && !e.target.closest('.pop')) dismiss();
+  });
+  function choices(container, callback) {
+    const buttons = $$(container+' button');
+    buttons.forEach((button,index) => {
+      button.onclick = () => {
+        buttons.forEach(b => b.setAttribute('aria-pressed', b === button));
+        callback(index);
+      };
+    });
+  }
+  function menu(container, labels, selected, callback) {
+    labels.forEach((text,i) => {
+      const button = document.createElement('button');
+      button.className = 'item';
+      button.setAttribute('aria-pressed', i === selected);
+      button.innerHTML = `${text}<svg class="ico check" aria-hidden="true"><use href="#tick"/></svg>`;
+      $(container).append(button);
+    });
+    choices(container, i => {callback(i);dismiss(true)});
+  }
+  menu('#screens', screens.map(s => s.name), active, i => {
+    active = i;
+    $('#displayName').textContent = screens[i].name;
+    paint();
+  });
+
+  const durations = [15,30,60,120,0];
+  const durationNames = ['15 分钟','30 分钟','1 小时','2 小时','直到手动关闭'];
+  let duration = 1, until = 0, clock;
+  function showTime() {
+    const enabled = isOn($('#staySwitch'));
+    const seconds = Math.ceil((until - Date.now())/1000);
+    if (enabled && until && seconds <= 0) {
+      $('#staySwitch').setAttribute('aria-checked', 'false');
+      return startTimer();
+    }
+    const mm = Math.floor(seconds/60), ss = String(seconds%60).padStart(2,'0');
+    $('#timeLabel').textContent = !durations[duration] ? durationNames[duration] :
+      enabled ? `剩余 ${mm}:${ss}` : `持续 ${durationNames[duration]}`;
+  }
+  function startTimer() {
+    clearInterval(clock);
+    until = 0;
+    if (isOn($('#staySwitch')) && durations[duration]) {
+      until = Date.now() + durations[duration]*60000;
+      clock = setInterval(showTime, 1000);
+    }
+    showTime();
+  }
+  menu('#duration',durationNames,duration, i => {
+    if (duration !== i) {duration = i;startTimer()}
+  });
+  for (const button of $$('.switch')) {
+    button.onclick = () => {
+      button.setAttribute('aria-checked', !isOn(button));
+      if (button.id === 'staySwitch') startTimer();
+      if (button.id === 'eyeSwitch') paint();
+    };
+  }
+  for (const label of $$('[data-for]')) label.onclick = () => $('#'+label.dataset.for).click();
+
+  let theme = 0, delay = 3, animation, modal = null, previousFocus;
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  function updateTheme() {root.classList.toggle('dark', theme === 1 || (theme === 2 && systemTheme.matches))}
+  systemTheme.addEventListener('change', updateTheme);
+  choices('#appearance', i => {theme = i;updateTheme()});
+  choices('#delays', i => {delay = [3,5,10][i]});
+  function openDialog(selector, trigger) {
+    dismiss();
+    previousFocus = trigger;
+    modal = $(selector);
+    $('.overlay').hidden = modal.hidden = false;
+    modal.querySelector('button').focus({preventScroll:true});
+  }
+  function closeDialog() {
+    cancelAnimationFrame(animation);
+    if (!modal) return;
+    modal.hidden = $('.overlay').hidden = true;
+    modal = null;
+    previousFocus.focus({preventScroll:true});
+  }
+  $('#prefs').onclick = e => openDialog('#settings',e.currentTarget);
+  $('#back').onclick = $('#cancel').onclick = closeDialog;
+  $('.overlay').onclick = e => {if (e.target === $('.overlay')) closeDialog()};
+  const panel = $('.panel'), tray = $('.tray'), asleep = $('.asleep');
+  function updateClock() {
+    const now = new Date();
+    $('time').textContent = now.toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',hour12:false}) + '\n' + now.toLocaleDateString('zh-CN');
+  }
+  updateClock();
+  setInterval(updateClock, 10000);
+  function setPanel(open, focus = true) {
+    dismiss();
+    closeDialog();
+    panel.hidden = !open;
+    tray.setAttribute('aria-expanded', open);
+    if (focus) (open ? brightness : tray).focus({preventScroll:true});
+  }
+  tray.onclick = () => setPanel(panel.hidden);
+  tray.oncontextmenu = e => {
+    e.preventDefault();
+    setPanel(true, false);
+    openDialog('#settings', $('#prefs'));
+  };
+  document.addEventListener('pointerdown', e => {
+    if (!panel.hidden && !panel.contains(e.target) && !tray.contains(e.target)) setPanel(false, false);
+  });
+  function sleep() {
+    setPanel(false, false);
+    $('.taskbar').hidden = true;
+    asleep.hidden = false;
+    asleep.focus({preventScroll:true});
+  }
+  function wake() {
+    asleep.hidden = true;
+    $('.taskbar').hidden = false;
+    setPanel(true);
+  }
+  asleep.onclick = wake;
+  $('#now').onclick = sleep;
+  $('#power').onclick = e => {
+    openDialog('#countdown',e.currentTarget);
+    const end = performance.now() + delay*1000;
+    function tick() {
+      const left = end - performance.now();
+      if (left <= 0) return sleep();
+      $('#seconds').textContent = Math.ceil(left/1000);
+      $('.ring').style.setProperty('--remaining', left/(delay*10)+'%');
+      animation = requestAnimationFrame(tick);
+    }
+    tick();
+  };
+  document.addEventListener('keydown', e => {
+    if (!asleep.hidden) {
+      if (!e.repeat) {e.preventDefault();wake()}
+      return;
+    }
+    if (e.key === 'Escape' && !e.repeat) {
+      if (modal) closeDialog();
+      else if (current) dismiss(true);
+      else if (!panel.hidden) setPanel(false);
+    }
+    if (e.key === 'Tab' && modal) {
+      const buttons = modal.querySelectorAll('button');
+      const first = buttons[0], last = buttons[buttons.length-1];
+      if (e.shiftKey && document.activeElement === first) {e.preventDefault();last.focus()}
+      else if (!e.shiftKey && document.activeElement === last) {e.preventDefault();first.focus()}
+    }
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

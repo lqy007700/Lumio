@@ -1,0 +1,70 @@
+﻿using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Screen = System.Windows.Forms.Screen;
+
+namespace Lumio;
+
+internal static class Desktop
+{
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetStyle(IntPtr handle, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetStyle(IntPtr handle, int index, int value);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(System.Drawing.Point pt, uint flags);
+    [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+    [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")] private static extern bool PostMessage(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
+
+    // ES_CONTINUOUS is thread-local. Both transitions must run on the dispatcher.
+    internal static bool StayAwake(bool value) => SetThreadExecutionState(value ? 0x80000003u : 0x80000000u) != 0;
+    internal static bool PowerOff(Window panel) => PostMessage(new WindowInteropHelper(panel).Handle, 0x112, 0xF170, 2);
+
+    internal static void PlacePanel(Window window, Screen screen)
+    {
+        var area = screen.WorkingArea;
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        var monitor = MonitorFromPoint(area.Location, 2);
+        double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
+        var width = (int)Math.Round(window.Width * scale);
+        var height = (int)Math.Round(window.Height * scale);
+        SetWindowPos(handle, -1, area.Right - width, area.Bottom - height, width, height, 0x10);
+    }
+
+    internal static void MakeToolWindow(IntPtr handle, bool clickThrough)
+    {
+        const int ExtendedStyle = -20, ToolWindow = 0x80, Transparent = 0x20, NoActivate = 0x8000000;
+        SetStyle(handle, ExtendedStyle, GetStyle(handle, ExtendedStyle) | ToolWindow | (clickThrough ? Transparent | NoActivate : 0));
+    }
+
+    internal static void Cover(Window overlay, Screen screen)
+    {
+        var r = screen.Bounds;
+        SetWindowPos(new WindowInteropHelper(overlay).Handle, -1, r.Left, r.Top, r.Width, r.Height, 0x10);
+    }
+}
+
+// A single pointer-transparent layer per screen, combining amber warmth and software dimming.
+internal sealed class FilterWindow : Window
+{
+    internal FilterWindow()
+    {
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = ShowActivated = Focusable = IsHitTestVisible = false;
+        Topmost = true;
+        Width = Height = 1;
+        SourceInitialized += (_, _) => Desktop.MakeToolWindow(new WindowInteropHelper(this).Handle, true);
+    }
+
+    internal void Apply(Screen screen, double dim, double warmth)
+    {
+        var alpha = 1 - (1 - dim) * (1 - warmth);
+        if (alpha < .001) { Hide(); return; }
+        var tint = warmth * (1 - dim) / alpha;
+        Background = new SolidColorBrush(Color.FromArgb((byte)(255 * alpha), (byte)(255 * tint), (byte)(155 * tint), (byte)(44 * tint)));
+        if (!IsVisible) { Show(); Desktop.Cover(this, screen); }
+    }
+}

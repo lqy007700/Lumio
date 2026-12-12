@@ -1,0 +1,156 @@
+﻿using Lumio.Hardware;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
+
+namespace Lumio;
+
+// This diagnostic only reads real monitors. The panel runs against a simulated display.
+internal static class SmokeTest
+{
+    public static async void Run(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var log = Path.Combine(directory, "test.log");
+        File.WriteAllText(log, "Lumio smoke test\n");
+        void Check(bool passed, string name)
+        {
+            if (!passed) throw new InvalidOperationException(name);
+            File.AppendAllText(log, $"PASS  {name}\n");
+        }
+        try
+        {
+            var json = Path.Combine(directory, "test.json");
+            File.WriteAllText(json, "{invalid");
+            Check(Preferences.Load(json).Delay == 3, "corrupt JSON fallback");
+            var prefs = new Preferences { Theme = 0, Warmth = 140, Minutes = 123 };
+            Check(prefs.Save(json) && Preferences.Load(json) is { Warmth: 100, Minutes: 30 }, "JSON round trip and range validation");
+            File.WriteAllText(json, """{"Warmth":38,"LastDisplay":"legacy"}""");
+            Check(Preferences.Load(json) is { Warmth:38, LastDisplay:"legacy", Scenes.Length:4 }, "legacy settings load with four presets");
+            File.WriteAllText(json, """{"Scenes":[null,{"Name":"测试","Brightness":120,"Warmth":-1,"Icon":77,"Minutes":-2}]}""");
+            var validated = Preferences.Load(json).Scenes;
+            Check(validated.Length == 4 && validated[0].Name == "办公" && validated[1] is { Brightness:100, Warmth:0, Icon:1, Minutes:30 }, "invalid preset repaired per slot");
+            using var icon = App.LoadIcon();
+            using var tray = new Forms.NotifyIcon { Icon = icon, Text = "Lumio 测试", Visible = true };
+            Check(icon.Handle != 0 && tray.Visible, "tray icon loaded and registered");
+            tray.Visible = false;
+            // Alpha below 1/255 rounds to zero. Verify the actual overlay HWND without tinting the desktop.
+            var filter = new FilterWindow();
+            filter.Apply(Forms.Screen.AllScreens[0], .0011, 0);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(filter.IsVisible && !filter.IsActive && !filter.IsHitTestVisible &&
+                filter.Background is SolidColorBrush { Color.A: 0 } && filter.ActualWidth > 1, "transparent filter window");
+            filter.Close();
+            using var service = new BrightnessService();
+
+            var found = await Task.Run(service.Discover);
+            foreach (var d in found) File.AppendAllText(log, $"READ  {d.Name}  {d.Value}%\n");
+            Check(Forms.Screen.AllScreens.Length > 0, "screen enumeration");
+            using var vm = new PanelViewModel(new Preferences { Theme = 0, Eye = true }, true);
+            var screen = new Display(Forms.Screen.AllScreens[0], null, 1) { Level = 72 };
+            vm.Displays.Add(screen); vm.Select(screen);
+            var panel = new PanelWindow(vm, true) { Left = -30000, Top = -30000, ShowActivated = false };
+            panel.Show();
+            await Task.Delay(220);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            void Capture(string name)
+            {
+                panel.UpdateLayout();
+                var image = new RenderTargetBitmap((int)panel.Width * 2, (int)panel.Height * 2,192,192,PixelFormats.Pbgra32);
+                image.Render(panel);
+                var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
+                using var file = File.Create(Path.Combine(directory, name + ".png")); png.Save(file);
+            }
+            static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(panel.BrightnessBar.Value == 72, "initial slider binding");
+            Capture("day");
+            if (found.Count > 0)
+            {
+                var real = new Display(Forms.Screen.AllScreens[0], found[0], 1);
+                vm.Displays.Add(real); vm.Select(real);
+                Check(vm.Brightness == found[0].Value && vm.DisplayName == found[0].Name, "hardware binding (read only)");
+                Capture("device");
+                vm.Select(screen); vm.Displays.Remove(real);
+            }
+            panel.BrightnessBar.Value = 10;
+            Check(vm.Brightness == 10, "slider input updates display");
+            vm.Brightness = -5; Check(vm.Brightness == 0, "lower bound");
+            vm.Brightness = 125; Check(vm.Brightness == 100, "upper bound");
+            vm.Brightness = 10; vm.Prefs.Theme = 1; panel.ApplyTheme();
+            vm.SetMinutes(15); vm.Awake = true;
+            await Task.Delay(160);
+            Capture("night");
+            vm.Tick(Environment.TickCount64 + 901000);
+            Check(!vm.Awake, "timed keep-awake expires");
+            vm.SetMinutes(0); vm.Awake = true; vm.Tick(long.MaxValue);
+            Check(vm.Awake, "indefinite keep-awake"); vm.Awake = false;
+            Click(panel.Gear); Capture("settings");
+            Check(panel.Settings.IsVisible, "open settings");
+            Click((Button)panel.Themes.Children[0]); Check(vm.Prefs.Theme == 0, "theme switch");
+            Click(panel.CloseDialog);
+            Click(panel.ScreenButton); Check(panel.Choices.Children.Count == 1, "display picker"); Click(panel.CloseDialog);
+            Click(panel.DurationButton); Click((Button)panel.Choices.Children[1]); Check(vm.Prefs.Minutes == 30, "duration picker");
+            Click(panel.WarmButton); vm.Eye = false; panel.WarmthBar.Value = 63;
+            Check(vm.Eye && vm.Warmth == 63, "warmth binding"); Capture("warmth"); Click(panel.CloseDialog);
+            Button Preset(int i) => (Button)panel.SceneStrip.Children[i];
+            Check(panel.SceneStrip.Children.Count == 4 && vm.ActiveScene == null, "no preset auto-applied on launch");
+            Click(Preset(0)); await Task.Delay(360);
+            Check(vm is { ActiveScene:0, Brightness:54, Eye:true, Warmth:20, Awake:false, SceneModified:false } && panel.BrightnessBar.Value == 54, "office preset and slider");
+            Capture("office");
+            Click(Preset(1)); await Task.Delay(350);
+            Check(vm is { ActiveScene:1, Brightness:72, Eye:false, Awake:true } && vm.Prefs.Minutes == 30, "game preset enables timed keep-awake");
+            Capture("game");
+            Click(Preset(3)); await Task.Delay(65); Click(Preset(2)); await Task.Delay(360);
+            Check(vm is { ActiveScene:2, Brightness:44, Eye:false, Awake:true }, "latest scene wins during transition");
+            vm.Tick(long.MaxValue); Check(!vm.Awake && vm.SceneModified, "scene keep-awake can expire");
+            Check(Preset(2).ToolTip is string hint && hint.Contains("已微调"), "active tooltip reflects deviation");
+            vm.ApplyScene(3, true); await Task.Delay(55); panel.BrightnessBar.Value = 29; await Task.Delay(320);
+            Check(vm.Brightness == 29 && vm.SceneModified && vm.Prefs.Scenes[3].Brightness == 10 && panel.ModifiedDot.IsVisible, "manual input interrupts fade without editing preset");
+            Check(Preset(2).ToolTip is string previous && !previous.Contains("已微调"), "previous scene tooltip resets");
+            Capture("adjusted");
+            vm.Prefs.Theme = 1; panel.ApplyTheme(); Click(Preset(3)); await Task.Delay(350);
+            Check(vm is { Brightness:10, Eye:true, Warmth:60, Awake:false, SceneModified:false }, "reapply restores night preset");
+            Capture("scene-night");
+            void Edit(int i) => Preset(i).RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+                Environment.TickCount, System.Windows.Input.MouseButton.Right) { RoutedEvent = UIElement.PreviewMouseRightButtonUpEvent });
+            Edit(3); await Task.Delay(180); Capture("scene-editor-dark");
+            Check(panel.SceneEditor.IsVisible && panel.SceneLevel.Value == 10, "right click opens editor");
+            panel.SceneLevel.Value = 85; Click(panel.CloseDialog);
+            Check(vm.Brightness == 10 && vm.Prefs.Scenes[3].Brightness == 10, "cancel discards draft");
+            vm.Prefs.Theme = 0; panel.ApplyTheme(); Edit(1); await Task.Delay(160); Capture("scene-editor");
+            panel.SceneName.Text = " "; Click(panel.SaveScene); Check(panel.SceneEditor.IsVisible, "reject blank name");
+            panel.SceneName.Text = "自定义一"; panel.SceneLevel.Value = 42; panel.SceneEye.IsChecked = true; panel.SceneWarmth.Value = 31;
+            Click((Button)panel.IconChoices.Children[2]); Click((Button)panel.SceneTimes.Children[3]); Click(panel.SaveScene);
+            Check(vm.Brightness == 10 && vm.Prefs.Save(json) && Preferences.Load(json).Scenes[1] == new Scene("自定义一", 2, 42, true, 31, true, 120), "save editor values and reload without applying");
+            Click(panel.Gear); Click(panel.ManageScenes); Capture("scene-manager");
+            Click((Button)((DockPanel)panel.SceneList.Children[3]).Children[1]);
+            Check(vm.ActiveScene == 2 && vm.Prefs.Scenes[2].Name == "夜间", "reorder keeps active scene");
+            Click(panel.CloseDialog); Click(Preset(1)); await Task.Delay(350);
+            Check(vm is { Brightness:42, Eye:true, Warmth:31, Awake:true } && vm.Prefs.Minutes == 120, "edited preset applies");
+            Capture("custom");
+            var second = new Display(screen.Screen, null, 2) { Level = 88 };
+            vm.Displays.Add(second);
+            vm.ApplyScene(0, true); vm.Select(second);
+            Check(vm.ActiveScene == null && vm.Brightness == 88 && screen.Level == 54, "switching displays completes original fade without touching next display");
+            vm.ApplyScene(3, false); vm.Select(screen);
+            Check(vm.ActiveScene == 0 && vm.SceneModified && screen.Level == 54 && second.Level == 44, "per-display selection with global warmth and awake");
+            vm.Displays.Remove(second);
+            Click(panel.PowerButton); Capture("countdown"); Click(panel.Cancel);
+            Check(!panel.Overlay.IsVisible && panel.IsVisible, "cancel screen off");
+            Click(panel.PowerButton);
+            for (int i = 0; i < 50 && panel.IsVisible; i++) await Task.Delay(100);
+            Check(!panel.IsVisible, "simulated screen-off countdown completes");
+            panel.IsExiting = true; panel.Close();
+            File.AppendAllText(log,"OK\n");
+            Application.Current.Shutdown(0);
+        }
+        catch (Exception ex) { File.AppendAllText(log, ex.ToString()); Application.Current.Shutdown(1); }
+    }
+}
