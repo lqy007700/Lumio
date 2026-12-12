@@ -4,9 +4,9 @@
 
 **在 Windows 托盘里调亮度，一键切换办公、游戏、影音和夜间场景。**
 
-[下载安装版](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Setup-x64.exe) · [下载便携版](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Portable-x64.zip) · [版本说明与校验文件](https://github.com/lqy007700/Lumio/releases/latest) · [反馈问题](https://github.com/lqy007700/Lumio/issues)
+[Full 完整版安装包](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Setup-x64.exe) · [Lite 轻量版安装包](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Lite-Setup-x64.exe) · [版本说明与校验文件](https://github.com/lqy007700/Lumio/releases/latest) · [反馈问题](https://github.com/lqy007700/Lumio/issues)
 
-Windows 10 / 11 x64　·　简体中文　·　内含 .NET 运行时　·　[MIT](LICENSE)
+Windows 10 / 11 x64　·　简体中文　·　Full / Lite 功能相同　·　[MIT](LICENSE)
 
 <img src="docs/images/office.png" width="45%" alt="浅色面板，办公场景下亮度为 54%"> <img src="docs/images/scene-night.png" width="45%" alt="深色面板，夜间场景下亮度为 10%">
 
@@ -16,9 +16,17 @@ Windows 10 / 11 x64　·　简体中文　·　内含 .NET 运行时　·　[MIT
 
 ## 安装与首次使用
 
-1. **日常使用**可下载 `Lumio-Setup-x64.exe`。默认安装到 `%LOCALAPPDATA%\Programs\Lumio`，创建开始菜单入口，可选桌面快捷方式。安装只对当前用户生效。
-2. **想先试试**可下载 `Lumio-Portable-x64.zip`，解压到固定目录后运行 `Lumio.exe`。两个版本任选其一即可。GitHub 自动生成的 `Source code` 压缩包供开发使用。
-3. 打开 Lumio 后，在任务栏右侧找到太阳图标。如果看不到，请展开隐藏图标。左键打开或收起面板，右键进入设置。开机启动默认关闭。
+**不确定选哪个？下载 Full 完整版。** 两个版本的界面、插画和功能完全相同。已安装 .NET 10 桌面运行时（x64）的电脑可以选择 Lite，减少约 92% 的安装包下载量。
+
+| 版本 | 安装包 | 便携包 | 运行环境 |
+| --- | --- | --- | --- |
+| **Full 完整版** | [约 75 MB](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Setup-x64.exe) | [约 74 MB](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Portable-x64.zip) | 自带运行时，可离线安装 |
+| **Lite 轻量版** | [约 6.2 MB](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Lite-Setup-x64.exe) | [约 4.2 MB](https://github.com/lqy007700/Lumio/releases/latest/download/Lumio-Lite-Portable-x64.zip) | 需要 [.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) |
+
+- 安装包默认安装到当前用户的 `%LOCALAPPDATA%\Programs\Lumio`，创建开始菜单入口，桌面快捷方式可选。便携包解压到固定目录后运行 `Lumio.exe`。文件名带 `-Lite-` 的是轻量版。GitHub 自动生成的 `Source code` 压缩包供开发使用。
+- Lite 安装器会先检测运行环境。若无法启动，可以选择打开微软官方下载页，安装 **.NET Desktop Runtime 10.x 的 Windows x64 版本** 后重新运行安装包，或直接改用 Full。Lite 的标注体积不包含额外下载的运行时。
+- 两个安装版共用一个安装位置。先从托盘退出，再运行另一版的安装包即可切换，原有场景与偏好会保留。
+- 打开 Lumio 后，在任务栏右侧找到太阳图标。如果看不到，请展开隐藏图标。左键打开或收起面板，右键进入设置。开机启动默认关闭。
 
 发布文件目前没有代码签名，Windows 可能提示发布者未知。请从本仓库的 [Releases](https://github.com/lqy007700/Lumio/releases) 下载，在下载目录用 PowerShell 核对文件与同一版本 `SHA256SUMS.txt` 中的哈希值。
 
@@ -79,9 +87,9 @@ dotnet run --project Lumio/Lumio.csproj -c Release --no-build
 
 ### 打包与发版
 
-安装 [Inno Setup 6](https://jrsoftware.org/isdl.php) 后运行 `./tools/package.ps1`。编译器不在默认位置时，传入 `-Iscc` 指定 `ISCC.exe` 的完整路径。脚本会校验简体中文翻译文件，构建自包含的 Windows x64 程序，运行自检，再将安装包、便携包和校验值写入 `artifacts/release`。
+安装 [Inno Setup 6](https://jrsoftware.org/isdl.php) 后运行 `./tools/package.ps1`。编译器不在默认位置时，传入 `-Iscc` 指定 `ISCC.exe` 的完整路径。脚本会校验简体中文翻译文件，分别构建 Full 和 Lite，运行自检，再将两套安装包、便携包和校验值写入 `artifacts/release`。
 
-维护者发布新版本时，更新项目版本和设置页版本，添加 `docs/releases/vX.Y.Z.md`，提交后推送对应的 `vX.Y.Z` 标签。[发布工作流](.github/workflows/release.yml) 会核对版本、打包、验证安装与卸载，再创建 GitHub Release。也可以在 Actions 中选择普通分支手动运行，只检查构建，不发布。
+维护者发布新版本时，更新 `Lumio/Lumio.csproj` 中的版本号，添加 `docs/releases/vX.Y.Z.md`，提交后推送对应的 `vX.Y.Z` 标签。[发布工作流](.github/workflows/release.yml) 会核对版本、打包，验证缺少运行时的提示逻辑、版本切换与卸载，再创建 GitHub Release。Lite 安装包必须小于 Full 安装包的 10%。也可以在 Actions 中选择普通分支手动运行，只检查构建，不发布。
 
 项目已包含插画资源。`index.html` 是最初的交互原型，仅在重新导出插画时需要 Node.js、Chrome 和 `playwright-core`，运行 `node tools/export-art.cjs` 即可。
 

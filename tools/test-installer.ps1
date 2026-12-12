@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Installer lifecycle tests require a GitHub-hosted Windows runner.'
 }
-$setup = (Resolve-Path artifacts/release/Lumio-Setup-x64.exe).Path
+$full = (Resolve-Path artifacts/release/Lumio-Setup-x64.exe).Path
+$lite = (Resolve-Path artifacts/release/Lumio-Lite-Setup-x64.exe).Path
 $install = Join-Path $env:LOCALAPPDATA 'Programs/Lumio'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Lumio.lnk'
 $app = Join-Path $install 'Lumio.exe'
@@ -19,15 +20,44 @@ function Invoke-Installer([string]$File) {
     if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
 }
 if ((Test-Path $install) -or (Test-Path $registration) -or (Test-Path $shortcut)) { throw 'Expected a clean runner' }
-$expected = (Get-FileHash artifacts/package/Lumio.exe).Hash
-Expand-Archive -LiteralPath artifacts/release/Lumio-Portable-x64.zip -DestinationPath artifacts/portable-test
-if ((Get-FileHash artifacts/portable-test/Lumio.exe).Hash -ne $expected) { throw 'Portable app differs from tested executable' }
-foreach ($operation in 'Install','Reinstall') {
-    Invoke-Installer $setup
-    if ((Get-FileHash $app).Hash -ne $expected -or !(Test-Path $registration) -or !(Test-Path $shortcut)) {
-        throw "$operation failed"
+$hashes = @{}
+foreach ($edition in 'Full','Lite') {
+    $infix = if ($edition -eq 'Lite') { '-Lite' } else { '' }
+    $hashes[$edition] = (Get-FileHash "artifacts/package/$edition/Lumio.exe").Hash
+    $dest = "artifacts/portable-test/$edition"
+    Expand-Archive -LiteralPath "artifacts/release/Lumio$infix-Portable-x64.zip" -DestinationPath $dest
+    if ((Get-FileHash "$dest/Lumio.exe").Hash -ne $hashes[$edition]) { throw "$edition portable executable differs" }
+}
+if ($hashes.Full -eq $hashes.Lite) { throw 'Edition binaries must differ' }
+
+# A private .NET root containing only the host, with no desktop runtime.
+$previous = $env:DOTNET_ROOT_X64
+try {
+    $emptyRoot = New-Item -ItemType Directory -Path 'artifacts/no-desktop-runtime'
+    Copy-Item -LiteralPath "$env:DOTNET_ROOT/host" -Destination $emptyRoot.FullName -Recurse
+    $env:DOTNET_ROOT_X64 = $emptyRoot.FullName
+    $log = Join-Path $emptyRoot.FullName 'setup.log'
+    $probe = Start-Process -FilePath $lite -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$log`"" -WindowStyle Hidden -Wait -PassThru
+    if ($probe.ExitCode -eq 0 -or (Test-Path $app) -or (Test-Path $registration) -or
+        !(Select-String -LiteralPath $log -SimpleMatch 'Lumio Lite runtime check failed' -Quiet)) {
+        throw 'Lite did not stop cleanly when the desktop runtime was missing'
     }
-    Write-Host "$operation verified"
+    Write-Host 'Missing desktop runtime handled before installation'
+    Invoke-Installer $full
+    if ((Get-FileHash $app).Hash -ne $hashes.Full) { throw 'Full installation failed' }
+} finally {
+    $env:DOTNET_ROOT_X64 = $previous
+}
+
+foreach ($edition in 'Full','Lite','Lite','Full') {
+    if ($edition -eq 'Lite') { Invoke-Installer $lite } else { Invoke-Installer $full }
+    if ((Get-FileHash $app).Hash -ne $hashes[$edition] -or !(Test-Path $shortcut) -or
+        (Get-ItemPropertyValue -Path $registration -Name DisplayName) -ne "Lumio $edition") {
+        throw "$edition install or switch failed"
+    }
+    $check = Start-Process -FilePath $app -ArgumentList '--check-runtime' -WindowStyle Hidden -PassThru -Wait
+    if ($check.ExitCode -ne 0) { throw "$edition did not start" }
+    Write-Host "$edition installation and startup verified"
 }
 if (Test-LumioStartup) { throw 'Unexpected startup change' }
 if (!(Test-Path $run)) { New-Item -Path $run -Force | Out-Null }

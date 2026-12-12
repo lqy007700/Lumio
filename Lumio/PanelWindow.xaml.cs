@@ -31,6 +31,7 @@ internal partial class PanelWindow : Window
     {
         _vm = vm; _simulate = simulate;
         InitializeComponent();
+        VersionLabel.Text = $"Lumio  {typeof(App).Assembly.GetName().Version!.ToString(3)}";
         SourceInitialized += (_, _) => Desktop.MakeToolWindow(new WindowInteropHelper(this).Handle, false);
         DataContext = vm;
         EnableTrackDrag(BrightnessBar);

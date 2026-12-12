@@ -26,7 +26,7 @@ jobs:
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME }
           ./tools/package.ps1 -Tag $tag
-      - name: Verify portable archive, installation, reinstall and uninstall
+      - name: Verify Full and Lite archives, runtime check, switching and uninstall
         shell: pwsh
         run: ./tools/test-installer.ps1
       - name: Publish tested binaries
@@ -36,5 +36,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag --verify-tag --title "Lumio $tag" --notes-file "docs/releases/$tag.md" `
-            artifacts/release/Lumio-Setup-x64.exe artifacts/release/Lumio-Portable-x64.zip artifacts/release/SHA256SUMS.txt
+          $files = @(
+            'artifacts/release/Lumio-Setup-x64.exe#Full 完整版 · 安装包（自带运行时）.exe'
+            'artifacts/release/Lumio-Lite-Setup-x64.exe#Lite 轻量版 · 安装包（需要 .NET 10 桌面运行时）.exe'
+            'artifacts/release/Lumio-Portable-x64.zip#Full 完整版 · 便携包（自带运行时）.zip'
+            'artifacts/release/Lumio-Lite-Portable-x64.zip#Lite 轻量版 · 便携包（需要 .NET 10 桌面运行时）.zip'
+            'artifacts/release/SHA256SUMS.txt'
+          )
+          gh release create $tag --verify-tag --title "Lumio $tag · Full 完整版 / Lite 轻量版" --notes-file "docs/releases/$tag.md" @files

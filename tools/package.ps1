@@ -25,17 +25,36 @@ try {
     }
     if ((Get-FileHash -LiteralPath $translation).Hash -ne $expected) { throw 'Inno Setup translation checksum mismatch' }
 
-    & $DotNet publish Lumio/Lumio.csproj -c Release -r win-x64 --self-contained true `
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-        -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:ContinuousIntegrationBuild=true -o $package
-    if ($LASTEXITCODE) { throw 'dotnet publish failed' }
-    $exe = Join-Path $package 'Lumio.exe'
-    if ((Get-Item $exe).VersionInfo.FileVersion -ne "$version.0") { throw 'Unexpected published version' }
-    $test = Start-Process -FilePath $exe -ArgumentList '--self-test','artifacts/package-tests' -WindowStyle Hidden -Wait -PassThru
-    $log = Get-Content artifacts/package-tests/test.log -Encoding UTF8
-    $log
-    if ($test.ExitCode -ne 0 -or $log[-1] -ne 'OK') { throw 'Lumio self-test failed' }
-
+    $sdkRoot = Split-Path (Get-Command $DotNet -CommandType Application).Source -Parent
+    # Full runs last so the runtime pack notices below come from its restore.
+    foreach ($edition in 'Lite','Full') {
+        $target = Join-Path $package $edition
+        $publishArgs = if ($edition -eq 'Full') {
+            @('--self-contained','true','-p:IncludeNativeLibrariesForSelfExtract=true','-p:EnableCompressionInSingleFile=true')
+        } else {
+            @('--self-contained','false')
+        }
+        & $DotNet publish Lumio/Lumio.csproj -c Release -r win-x64 @publishArgs `
+            -p:PublishSingleFile=true -p:DebugType=None -p:ContinuousIntegrationBuild=true -o $target
+        if ($LASTEXITCODE) { throw "$edition publish failed" }
+        $exe = Join-Path $target 'Lumio.exe'
+        if ((Get-Item $exe).VersionInfo.FileVersion -ne "$version.0") { throw "Unexpected $edition version" }
+        $testDir = "artifacts/package-tests/$edition"
+        $previous = $env:DOTNET_ROOT_X64
+        $previousErrors = $env:DOTNET_DISABLE_GUI_ERRORS
+        try {
+            $env:DOTNET_ROOT_X64 = $sdkRoot
+            $env:DOTNET_DISABLE_GUI_ERRORS = '1'
+            $test = Start-Process -FilePath $exe -ArgumentList '--self-test',$testDir -WindowStyle Hidden -Wait -PassThru
+            if ($test.ExitCode -ne 0) { throw "$edition self-test failed ($($test.ExitCode)), see $testDir/test.log" }
+            $log = Get-Content "$testDir/test.log" -Encoding UTF8
+            $log
+            if ($log[-1] -ne 'OK') { throw "$edition self-test incomplete" }
+        } finally {
+            $env:DOTNET_ROOT_X64 = $previous
+            $env:DOTNET_DISABLE_GUI_ERRORS = $previousErrors
+        }
+    }
     # Gather the license and notices for the exact runtime packs selected by restore.
     $assets = Get-Content Lumio/obj/project.assets.json -Raw -Encoding UTF8 | ConvertFrom-Json
     $nuget = $assets.project.restore.packagesPath
@@ -52,12 +71,23 @@ try {
     $notices += Get-Content (Join-Path $nuget "$management/THIRD-PARTY-NOTICES.TXT") -Raw -Encoding UTF8
     $notices -join "`r`n`r`n" | Set-Content "$package/THIRD-PARTY-NOTICES.txt" -Encoding UTF8
     Copy-Item LICENSE "$package/LICENSE.txt" -Force
-    $zip = Join-Path $out 'Lumio-Portable-x64.zip'
-    Compress-Archive -LiteralPath $exe,"$package/LICENSE.txt","$package/THIRD-PARTY-NOTICES.txt" -DestinationPath $zip -Force
-    & $Iscc /Qp "/DAppVersion=$version" packaging/Lumio.iss
-    if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
-    $setup = Join-Path $out 'Lumio-Setup-x64.exe'
-    Get-FileHash -Algorithm SHA256 -LiteralPath $setup,$zip | ForEach-Object {
+    $files = foreach ($edition in 'Full','Lite') {
+        $infix = if ($edition -eq 'Lite') { '-Lite' } else { '' }
+        $defines = @("/DAppVersion=$version")
+        if ($edition -eq 'Lite') { $defines += '/DLite' }
+        $zip = Join-Path $out "Lumio$infix-Portable-x64.zip"
+        $setup = Join-Path $out "Lumio$infix-Setup-x64.exe"
+        Compress-Archive -LiteralPath "$package/$edition/Lumio.exe","$package/LICENSE.txt","$package/THIRD-PARTY-NOTICES.txt" -DestinationPath $zip -Force
+        & $Iscc /Q @defines packaging/Lumio.iss | Out-Host
+        if ($LASTEXITCODE) { throw "$edition Inno Setup compilation failed" }
+        $setup
+        $zip
+    }
+    $fullSize = (Get-Item "$out/Lumio-Setup-x64.exe").Length
+    $liteSize = (Get-Item "$out/Lumio-Lite-Setup-x64.exe").Length
+    Write-Host ('Full {0} bytes, Lite {1} bytes, reduction {2:P2}' -f $fullSize,$liteSize,(1 - $liteSize/$fullSize))
+    if ($liteSize * 10 -ge $fullSize) { throw 'Lite installer must be more than 90% smaller than Full' }
+    Get-FileHash -Algorithm SHA256 -LiteralPath $files | ForEach-Object {
         '{0}  {1}' -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf)
     } | Set-Content "$out/SHA256SUMS.txt" -Encoding ASCII
     Get-Content "$out/SHA256SUMS.txt"

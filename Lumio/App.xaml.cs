@@ -19,6 +19,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Lite setup probes the actual apphost before installing, without touching the tray or settings.
+        if (e.Args is ["--check-runtime"]) { Shutdown(0); return; }
         if (e.Args is ["--self-test", var path]) { SmokeTest.Run(path); return; }
         bool background = Array.Exists(e.Args, s => s == "--background");
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Lumio.Open.987C2520", out bool first);
