@@ -10,7 +10,9 @@
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\Lumio.ico</ApplicationIcon>
-    <Version>0.2.2</Version>
+    <Version>0.3.0</Version>
+    <DefineConstants Condition="'$(PublishSingleFile)' == 'true'">$(DefineConstants);BUNDLED</DefineConstants>
+    <DefineConstants Condition="'$(SelfContained)' == 'true'">$(DefineConstants);FULL_EDITION</DefineConstants>
     <Company>Lumio</Company>
     <Description>屏幕亮度与护眼工具</Description>
   </PropertyGroup>

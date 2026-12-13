@@ -30,6 +30,28 @@ foreach ($edition in 'Full','Lite') {
 }
 if ($hashes.Full -eq $hashes.Lite) { throw 'Edition binaries must differ' }
 
+function Test-LumioUpdate([string]$Mode, [string]$Folder, [string]$Installer, [string]$Expected) {
+    $target = Join-Path $Folder 'Lumio.exe'
+    $arguments = @('/SP-', '/SILENT', '/NORESTART', '/NOCLOSEAPPLICATIONS', '/SUPPRESSMSGBOXES',
+        "/LUMIOUPDATE=$Mode", "/DIR=`"$Folder`"")
+    # The updated tray app is intentionally long-lived, so wait only for setup itself.
+    $setup = Start-Process -FilePath $Installer -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    if (!$setup.WaitForExit(60000) -or $setup.ExitCode -ne 0) { throw "Update failed in $Mode mode" }
+    if ((Get-FileHash -LiteralPath $target).Hash -ne $Expected) { throw "Wrong $Mode binary after update" }
+    Start-Sleep -Seconds 3
+    $started = Get-Process -Name Lumio -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target }
+    if (!$started) { throw "Updated $Mode app failed to restart" }
+    $started | Stop-Process -Force
+    $started.WaitForExit()
+    Write-Host "Verified $Mode update and restart"
+}
+
+$portableDir = (New-Item -ItemType Directory -Path 'artifacts/portable-test/更新 测试').FullName
+Copy-Item 'artifacts/package/Full/Lumio.exe' -Destination $portableDir
+Test-LumioUpdate portable $portableDir $lite $hashes.Lite
+if ((Test-Path $registration) -or (Test-Path $shortcut) -or
+    @(Get-ChildItem -LiteralPath $portableDir -Force).Count -ne 1) { throw 'Portable update created extra files or registered an installation' }
+
 # A private .NET root containing only the host, with no desktop runtime.
 $previous = $env:DOTNET_ROOT_X64
 try {
@@ -63,6 +85,12 @@ if (Test-LumioStartup) { throw 'Unexpected startup change' }
 if (!(Test-Path $run)) { New-Item -Path $run -Force | Out-Null }
 Set-ItemProperty -Path $run -Name Lumio -Value "`"$app`" --background"
 if (!(Test-LumioStartup)) { throw 'Startup entry was not created for the uninstall test' }
+Test-LumioUpdate installed $install $full $hashes.Full
+if (!(Test-LumioStartup) -or !(Test-Path $uninstall) -or !(Test-Path $shortcut)) { throw 'Installed update lost registration' }
+Test-LumioUpdate portable $portableDir $full $hashes.Full
+if ((Get-ItemPropertyValue -Path $registration -Name InstallLocation).TrimEnd('\') -ne $install) {
+    throw 'Portable update changed the installation path'
+}
 Invoke-Installer $uninstall
 if ((Test-Path $app) -or (Test-Path $registration) -or (Test-Path $shortcut) -or
     (Test-LumioStartup)) { throw 'Uninstall cleanup failed' }

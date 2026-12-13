@@ -1,6 +1,8 @@
 ﻿using Lumio.Hardware;
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +17,21 @@ namespace Lumio;
 // This diagnostic only reads real monitors. The panel runs against a simulated display.
 internal static class SmokeTest
 {
+    internal static async void VerifyRelease(string folder)
+    {
+        try
+        {
+            var manifest = File.ReadAllText(Path.Combine(folder, "update.json"));
+            var package = Updates.Parse(manifest, new Version(0, 0, 0), Updates.Edition);
+            if (package == null || package.Version != Updates.Current || Updates.Parse(manifest, Updates.Current, Updates.Edition) != null)
+                throw new InvalidDataException();
+            using var stream = File.OpenRead(Path.Combine(folder, Path.GetFileName(package.Url)));
+            await Updates.VerifyInstallerAsync(stream, package, default);
+            Application.Current.Shutdown(0);
+        }
+        catch (Exception) { Application.Current.Shutdown(1); }
+    }
+
     public static async void Run(string directory, bool readHardware = true)
     {
         Directory.CreateDirectory(directory);
@@ -27,6 +44,7 @@ internal static class SmokeTest
         }
         try
         {
+            await CheckUpdates(Check);
             var json = Path.Combine(directory, "test.json");
             File.WriteAllText(json, "{invalid");
             Check(Preferences.Load(json).Delay == 3, "corrupt JSON fallback");
@@ -93,6 +111,12 @@ internal static class SmokeTest
             Check(vm.Awake, "indefinite keep-awake"); vm.Awake = false;
             Click(panel.Gear); Capture("settings");
             Check(panel.Settings.IsVisible, "open settings");
+            Click(panel.CheckUpdate);
+            Check(panel.UpdatePanel.IsVisible && panel.UpdateTitle.Text == "已是最新版本", "manual update check with no network in simulation");
+            panel.ShowAvailableUpdate(new UpdatePackage(new Version(1, 2, 3), "", 6210000, ""));
+            Capture("update");
+            Check(panel.UpdateAction.Content is "更新并重启" && panel.UpdateTitle.Text.Contains("1.2.3"), "update requires explicit confirmation");
+            Click(panel.CloseDialog); Click(panel.Gear);
             Click((Button)panel.Themes.Children[0]); Check(vm.Prefs.Theme == 0, "theme switch");
             Click(panel.CloseDialog);
             Click(panel.ScreenButton); Check(panel.Choices.Children.Count == 1, "display picker"); Click(panel.CloseDialog);
@@ -173,6 +197,50 @@ internal static class SmokeTest
             Application.Current.Shutdown(0);
         }
         catch (Exception ex) { File.AppendAllText(log, ex.ToString()); Application.Current.Shutdown(1); }
+    }
+
+    private static async Task CheckUpdates(Action<bool, string> check)
+    {
+        byte[] data = [5, 12, 33];
+        string hash = Convert.ToHexStringLower(SHA256.HashData(data));
+        var asset = new { size = data.Length, sha256 = hash };
+        string json = System.Text.Json.JsonSerializer.Serialize(new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["version"] = "1.10.0", ["Lumio-Setup-x64.exe"] = asset, ["Lumio-Lite-Setup-x64.exe"] = asset
+        });
+        var old = new Version(1, 9, 9);
+        var lite = Updates.Parse(json, old, "Lite")!;
+        check(lite.Url == "https://github.com/lqy007700/Lumio/releases/download/v1.10.0/Lumio-Lite-Setup-x64.exe" &&
+            Updates.Parse(json, old, "Full")!.Url.EndsWith("/Lumio-Setup-x64.exe"), "numeric version comparison and edition selection");
+        check(Updates.Parse(json, lite.Version, "Lite") == null && Updates.Parse(json, new(2,0,0), "Lite") == null, "no reinstall or downgrade");
+        foreach (var bad in new[] { json.Replace(hash, "bad"), json.Replace("1.10.0", "1.10.0-beta"), json.Replace("-Lite-", "-Other-") })
+        {
+            try { Updates.Parse(bad, old, "Lite"); throw new InvalidOperationException("invalid update accepted"); }
+            catch (InvalidDataException) { }
+        }
+        check(true, "reject missing, preview or invalid assets");
+        var progress = new Progress<int>();
+        using var copied = new MemoryStream();
+        await Updates.CopyAsync(new MemoryStream(data), copied, lite.Size, progress, default);
+        copied.Position = 0;
+        await Updates.VerifyAsync(copied, lite, default);
+        check(copied.Length == data.Length, "valid SHA-256");
+        try { await Updates.VerifyAsync(new MemoryStream([5, 12, 34]), lite, default); throw new InvalidOperationException("hash mismatch accepted"); }
+        catch (InvalidDataException) { check(true, "reject corrupted update"); }
+        foreach (int size in new[] { 2, 4 })
+        {
+            try { await Updates.CopyAsync(new MemoryStream(data), Stream.Null, size, progress, default); throw new InvalidOperationException("bad size accepted"); }
+            catch (InvalidDataException) { }
+        }
+        check(true, "reject truncated or oversized download");
+        try { await Updates.CopyAsync(new MemoryStream(data), Stream.Null, 3, progress, new CancellationToken(true)); throw new InvalidOperationException("ignored cancellation"); }
+        catch (OperationCanceledException) { check(true, "cancel update before running installer"); }
+        var start = Updates.Setup(@"C:\Temp\update.exe", @"D:\应用 目录", false);
+        check(start.ArgumentList.Contains("/LUMIOUPDATE=portable") && start.ArgumentList.Contains(@"/DIR=D:\应用 目录") &&
+            Updates.Setup(@"C:\Temp\update.exe", @"C:\Lumio", true).ArgumentList.Contains("/LUMIOUPDATE=installed"), "portable and installed in-place upgrade flags");
+#if BUNDLED
+        check(Updates.CanUpdate, $"updater enabled for {Updates.Edition}");
+#endif
     }
 
     private static async Task CheckScreenOff(Action<bool, string> check)

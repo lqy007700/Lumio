@@ -33,6 +33,8 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 SetupMutex=LumioInstaller-CFBE98AA
+Uninstallable=not IsPortableUpdate
+CreateUninstallRegKey=not IsPortableUpdate
 
 [Languages]
 Name: "zhCN"; MessagesFile: "..\artifacts\build-tools\ChineseSimplified.isl"
@@ -49,17 +51,35 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
 Source: "..\artifacts\package\{#Edition}\Lumio.exe"; DestDir: "{app}"; Flags: replacesameversion
-Source: "..\artifacts\package\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\artifacts\package\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\artifacts\package\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsPortableUpdate
+Source: "..\artifacts\package\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsPortableUpdate
 
 [Icons]
-Name: "{userprograms}\Lumio"; Filename: "{app}\Lumio.exe"
-Name: "{userdesktop}\Lumio"; Filename: "{app}\Lumio.exe"; Tasks: desktopicon
+Name: "{userprograms}\Lumio"; Filename: "{app}\Lumio.exe"; Check: not IsPortableUpdate
+Name: "{userdesktop}\Lumio"; Filename: "{app}\Lumio.exe"; Tasks: desktopicon; Check: not IsPortableUpdate
 
 [Run]
 Filename: "{app}\Lumio.exe"; Description: "{cm:LaunchProgram,Lumio}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Lumio.exe"; Parameters: "--updated"; Flags: nowait; Check: IsOnlineUpdate
 
 [Code]
+function IsPortableUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:LUMIOUPDATE|}') = 'portable';
+end;
+
+function IsOnlineUpdate: Boolean;
+begin
+  Result := WizardSilent and (IsPortableUpdate or (ExpandConstant('{param:LUMIOUPDATE|}') = 'installed'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if IsOnlineUpdate and not FileExists(ExpandConstant('{app}\Lumio.exe')) then
+    Result := 'Lumio.exe was not found in the update directory.';
+end;
+
 #ifdef Lite
 function SetEnvironmentVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';

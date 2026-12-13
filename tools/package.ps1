@@ -2,7 +2,8 @@
 param(
     [string]$DotNet = 'dotnet',
     [string]$Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    [string]$Tag
+    [string]$Tag,
+    [switch]$Simulate
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
@@ -45,9 +46,11 @@ try {
         try {
             $env:DOTNET_ROOT_X64 = $sdkRoot
             $env:DOTNET_DISABLE_GUI_ERRORS = '1'
-            $test = Start-Process -FilePath $exe -ArgumentList '--self-test',$testDir -WindowStyle Hidden -Wait -PassThru
+            $testMode = if ($Simulate) { '--simulate' } else { '--self-test' }
+            $test = Start-Process -FilePath $exe -ArgumentList $testMode,$testDir -WindowStyle Hidden -Wait -PassThru
             if ($test.ExitCode -ne 0) { throw "$edition self-test failed ($($test.ExitCode)), see $testDir/test.log" }
             $log = Get-Content "$testDir/test.log" -Encoding UTF8
+            if ($log -notcontains "PASS  updater enabled for $edition") { throw "Incorrect updater edition for $edition" }
             $log
             if ($log[-1] -ne 'OK') { throw "$edition self-test incomplete" }
         } finally {
@@ -91,6 +94,24 @@ try {
         '{0}  {1}' -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf)
     } | Set-Content "$out/SHA256SUMS.txt" -Encoding ASCII
     Get-Content "$out/SHA256SUMS.txt"
+    $manifest = [ordered]@{ version = $version }
+    foreach ($name in 'Lumio-Setup-x64.exe','Lumio-Lite-Setup-x64.exe') {
+        $manifest[$name] = @{
+            size = (Get-Item -LiteralPath "$out/$name").Length
+            sha256 = (Get-FileHash -LiteralPath "$out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    }
+    $manifest | ConvertTo-Json -Compress | Set-Content -LiteralPath "$out/update.json" -Encoding ASCII
+    foreach ($edition in 'Full','Lite') {
+        try {
+            $env:DOTNET_ROOT_X64 = $sdkRoot
+            $probe = Start-Process -FilePath "$package/$edition/Lumio.exe" -ArgumentList '--verify-update','artifacts/release' -WindowStyle Hidden -Wait -PassThru
+            if ($probe.ExitCode -ne 0) { throw "$edition updater rejected the release" }
+            Write-Host "$edition updater verified the release manifest, hash, size and installer version"
+        } finally {
+            $env:DOTNET_ROOT_X64 = $previous
+        }
+    }
 } finally {
     Pop-Location
 }

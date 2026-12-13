@@ -23,9 +23,11 @@ public partial class App : Application
         if (e.Args is ["--check-runtime"]) { Shutdown(0); return; }
         if (e.Args is ["--self-test", var path]) { SmokeTest.Run(path); return; }
         if (e.Args is ["--simulate", var output]) { SmokeTest.Run(output, readHardware: false); return; }
+        if (e.Args is ["--verify-update", var folder]) { SmokeTest.VerifyRelease(folder); return; }
         bool background = Array.Exists(e.Args, s => s == "--background");
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Lumio.Open.987C2520", out bool first);
         if (!first) { if (!background) _show.Set(); Shutdown(); return; }
+        _ = Updates.CleanCacheAsync();
         _vm = new PanelViewModel(Preferences.Load());
         MainWindow = _panel = new PanelWindow(_vm);
         _listener = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.InvokeAsync(() => _panel.Open(false)), null, -1, false);

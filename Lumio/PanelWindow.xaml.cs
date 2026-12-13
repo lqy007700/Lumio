@@ -36,7 +36,7 @@ internal partial class PanelWindow : Window
             ? new ScreenOffGuard(() => true, () => null, vm.PauseRefresh)
             : new ScreenOffGuard(() => Desktop.PowerOff(this), Desktop.LastInputTime, vm.PauseRefresh);
         InitializeComponent();
-        VersionLabel.Text = $"Lumio  {typeof(App).Assembly.GetName().Version!.ToString(3)}";
+        VersionLabel.Text = $"Lumio  {Updates.Current}";
         SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(this).Handle;
@@ -47,6 +47,7 @@ internal partial class PanelWindow : Window
         };
         Closed += (_, _) =>
         {
+            _updateTask?.Cancel();
             if (_powerNotification != 0) Desktop.UnregisterPowerSettingNotification(_powerNotification);
             _screenOff.Cancel();
         };
@@ -135,7 +136,7 @@ internal partial class PanelWindow : Window
     {
         if (e.Key != Key.Escape) return;
         if (SceneEditor.IsVisible) CancelScene(sender, e);
-        else if (SceneManager.IsVisible) ShowSettings(sender, e);
+        else if (SceneManager.IsVisible || UpdatePanel.IsVisible) ShowSettings(sender, e);
         else if (Overlay.IsVisible) CloseOverlay(); else Collapse();
         e.Handled = true;
     }
@@ -185,7 +186,7 @@ internal partial class PanelWindow : Window
     private void CloseOverlay()
     {
         _timer.Stop();
-        Overlay.Visibility = SceneManager.Visibility = SceneEditor.Visibility = Settings.Visibility = WarmthPanel.Visibility = Picker.Visibility = Countdown.Visibility = Visibility.Collapsed;
+        Overlay.Visibility = UpdatePanel.Visibility = SceneManager.Visibility = SceneEditor.Visibility = Settings.Visibility = WarmthPanel.Visibility = Picker.Visibility = Countdown.Visibility = Visibility.Collapsed;
         Home.IsEnabled = true;
         if (_previous != null && IsActive) Keyboard.Focus(_previous);
         _previous = null;

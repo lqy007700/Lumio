@@ -42,5 +42,6 @@ jobs:
             'artifacts/release/Lumio-Portable-x64.zip#Full 完整版 · 便携包（自带运行时）.zip'
             'artifacts/release/Lumio-Lite-Portable-x64.zip#Lite 轻量版 · 便携包（需要 .NET 10 桌面运行时）.zip'
             'artifacts/release/SHA256SUMS.txt'
+            'artifacts/release/update.json#在线更新清单 · 无需手动下载'
           )
           gh release create $tag --verify-tag --title "Lumio $tag · Full 完整版 / Lite 轻量版" --notes-file "docs/releases/$tag.md" @files
