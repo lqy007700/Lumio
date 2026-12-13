@@ -23,7 +23,7 @@ internal partial class PanelWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _toast = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly ScreenOffGuard _screenOff;
-    private IntPtr _powerNotification;
+    private (IntPtr Registration, HwndSourceHook Hook) _powerNotification;
     private long _end;
     private IInputElement? _previous;
     private readonly bool _simulate;
@@ -33,8 +33,8 @@ internal partial class PanelWindow : Window
     {
         _vm = vm; _simulate = simulate;
         _screenOff = simulate
-            ? new ScreenOffGuard(() => true, () => null, vm.PauseRefresh)
-            : new ScreenOffGuard(() => Desktop.PowerOff(this), Desktop.LastInputTime, vm.PauseRefresh);
+            ? new ScreenOffGuard(_ => true, () => 1, vm.PauseRefresh)
+            : new ScreenOffGuard(mode => Desktop.PowerOff(this, mode), Desktop.LastInputTime, vm.PauseRefresh);
         InitializeComponent();
         VersionLabel.Text = $"Lumio  {Updates.Current}";
         SourceInitialized += (_, _) =>
@@ -48,7 +48,7 @@ internal partial class PanelWindow : Window
         Closed += (_, _) =>
         {
             _updateTask?.Cancel();
-            if (_powerNotification != 0) Desktop.UnregisterPowerSettingNotification(_powerNotification);
+            if (_powerNotification.Registration != 0) Desktop.UnregisterPowerSettingNotification(_powerNotification.Registration);
             _screenOff.Cancel();
         };
         DataContext = vm;
@@ -219,6 +219,7 @@ internal partial class PanelWindow : Window
     private void ShowSettings(object sender, RoutedEventArgs e)
     {
         Wheel.IsChecked = Prefs.Wheel;
+        UseBroadcast.IsChecked = Prefs.BroadcastOff;
         AutoStart.IsChecked = !_simulate && Preferences.AutoStart();
         PopulateOptions(); ShowDialogPanel(Settings, "设置");
     }
@@ -231,6 +232,7 @@ internal partial class PanelWindow : Window
             Option(Delays, $"{delay} 秒", Prefs.Delay == delay, () => { Prefs.Delay = delay; _vm.SaveLater(); PopulateOptions(); });
     }
     private void WheelClick(object sender, RoutedEventArgs e) { Prefs.Wheel = Wheel.IsChecked == true; _vm.SaveLater(); }
+    private void BroadcastClick(object sender, RoutedEventArgs e) { Prefs.BroadcastOff = UseBroadcast.IsChecked == true; _vm.SaveLater(); }
     private void StartupClick(object sender, RoutedEventArgs e)
     {
         if (!_simulate && !Preferences.SetAutoStart(AutoStart.IsChecked == true))
@@ -257,7 +259,7 @@ internal partial class PanelWindow : Window
         if (left <= 0) { TurnOff(this, new()); return; }
         Seconds.Text = $"{left} 秒";
     }
-    private void TurnOff(object sender, RoutedEventArgs e)
+    private async void TurnOff(object sender, RoutedEventArgs e)
     {
         if (!_timer.IsEnabled || !_simulate && !IsActive) { CloseOverlay(); return; }
         // Let the existing countdown timer drain any last scene fade or DDC transaction.
@@ -272,6 +274,6 @@ internal partial class PanelWindow : Window
         if (_vm.Awake) _vm.Awake = false;
         if (_vm.Awake) { CloseOverlay(); return; }
         Collapse();
-        if (!_screenOff.Request()) { Open(false); Warn("无法发送关屏请求"); }
+        if (!await _screenOff.Request(Prefs.BroadcastOff)) { Open(false); Warn("无法发送关屏请求"); }
     }
 }

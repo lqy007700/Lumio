@@ -33,11 +33,13 @@ internal static class Desktop
         return GetLastInputInfo(ref info) ? info.Time : null;
     }
 
-    internal static IntPtr ObserveDisplayPower(IntPtr window, Action<bool> onChanged)
+    internal static (IntPtr Registration, HwndSourceHook Hook) ObserveDisplayPower(IntPtr window, Action<bool> onChanged)
     {
+        HwndSourceHook hook = Receive;
+        HwndSource.FromHwnd(window)!.AddHook(hook);
         var registration = RegisterPowerSettingNotification(window, SessionDisplayStatus, 0);
-        if (registration != 0) HwndSource.FromHwnd(window)!.AddHook(Receive);
-        return registration;
+        // WPF stores hooks weakly. Keep the delegate alive for the panel lifetime.
+        return (registration, hook);
 
         IntPtr Receive(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
@@ -54,7 +56,11 @@ internal static class Desktop
 
     // ES_CONTINUOUS is thread-local. Both transitions must run on the dispatcher.
     internal static bool StayAwake(bool value) => SetThreadExecutionState(value ? 0x80000003u : 0x80000000u) != 0;
-    internal static bool PowerOff(Window panel) => PostMessage(new WindowInteropHelper(panel).Handle, 0x112, 0xF170, 2);
+    internal static bool PowerOff(Window panel, bool broadcast)
+    {
+        IntPtr target = broadcast ? new IntPtr(0xffff) : new WindowInteropHelper(panel).Handle;
+        return target != 0 && PostMessage(target, 0x112, 0xF170, 2);
+    }
 
     internal static void PlacePanel(Window window, Screen screen)
     {

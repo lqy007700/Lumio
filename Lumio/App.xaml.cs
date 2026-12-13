@@ -30,6 +30,7 @@ public partial class App : Application
         _ = Updates.CleanCacheAsync();
         _vm = new PanelViewModel(Preferences.Load());
         MainWindow = _panel = new PanelWindow(_vm);
+        new System.Windows.Interop.WindowInteropHelper(_panel).EnsureHandle();
         _listener = ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.InvokeAsync(() => _panel.Open(false)), null, -1, false);
         _icon = LoadIcon();
         _tray = new Forms.NotifyIcon { Icon = _icon, Text = "Lumio", Visible = true };

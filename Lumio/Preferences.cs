@@ -12,6 +12,7 @@ internal sealed class Preferences
     public int Warmth { get; set; } = 40;
     public int Minutes { get; set; } = 30;
     public int Delay { get; set; } = 3;
+    public bool BroadcastOff { get; set; }
     public int Theme { get; set; } = 2;
     public bool Wheel { get; set; } = true;
     public string? LastDisplay { get; set; }

@@ -4,28 +4,43 @@ using System.Threading.Tasks;
 namespace Lumio;
 
 // Runs on the panel dispatcher. Only a confirmed off -> on transition can cause a retry.
-internal sealed class ScreenOffGuard(Func<bool> powerOff, Func<uint?> lastInput, Action<bool> pauseRefresh)
+internal sealed class ScreenOffGuard(Func<bool, bool> powerOff, Func<uint?> lastInput, Action<bool> pauseRefresh)
 {
     private const int WakeWindowMs = 5000;
     private int _generation;
-    private bool _pending, _off;
+    private bool _pending, _off, _preparing, _broadcast;
     private long _started;
     private uint? _input;
 
-    internal bool Request()
+    internal async Task<bool> Request(bool broadcast = false)
     {
+        Cancel();
+        _broadcast = _preparing = broadcast;
         _input = lastInput();
         _started = Environment.TickCount64;
         _pending = true;
         _off = false;
         pauseRefresh(true);
+        if (broadcast)
+        {
+            int generation = ++_generation;
+            await Task.Delay(400);
+            if (generation != _generation) return true;
+            // Never send a stale request after a UI stall, resume or fresh input.
+            if (Environment.TickCount64 - _started > 1500 || _input is not uint before || lastInput() != before)
+            {
+                Cancel();
+                return true;
+            }
+            _preparing = false;
+        }
         return Send();
     }
 
     private bool Send()
     {
         int generation = ++_generation;
-        if (!powerOff()) { Cancel(); return false; }
+        if (!powerOff(_broadcast)) { Cancel(); return false; }
         _ = AwaitConfirmation(generation);
         return true;
     }
@@ -40,6 +55,11 @@ internal sealed class ScreenOffGuard(Func<bool> powerOff, Func<uint?> lastInput,
     internal async Task DisplayChanged(bool on)
     {
         if (!_pending) return;
+        if (_preparing)
+        {
+            if (!on) Cancel();
+            return;
+        }
         if (!on)
         {
             // Invalidate the confirmation timeout or a delayed retry for an earlier wake.
@@ -49,7 +69,7 @@ internal sealed class ScreenOffGuard(Func<bool> powerOff, Func<uint?> lastInput,
         }
         if (!_off) return;
         _off = false;
-        if (_input is uint before && Environment.TickCount64 - _started < WakeWindowMs && lastInput() == before)
+        if (!_broadcast && _input is uint before && Environment.TickCount64 - _started < WakeWindowMs && lastInput() == before)
         {
             int generation = _generation;
             // The wake notification can precede the input that caused it.
@@ -69,7 +89,7 @@ internal sealed class ScreenOffGuard(Func<bool> powerOff, Func<uint?> lastInput,
     {
         if (!_pending) return;
         ++_generation;
-        _pending = _off = false;
+        _pending = _off = _preparing = false;
         _input = null;
         pauseRefresh(false);
     }

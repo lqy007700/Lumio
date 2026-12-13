@@ -101,6 +101,7 @@
                     <StackPanel x:Name="Settings" Visibility="Collapsed">
                         <Grid Height="45"><TextBlock VerticalAlignment="Center" Text="外观"/><UniformGrid x:Name="Themes" HorizontalAlignment="Right" Width="218" Height="34" Rows="1"/></Grid>
                         <Grid Height="45"><TextBlock VerticalAlignment="Center" Text="关屏倒计时"/><UniformGrid x:Name="Delays" HorizontalAlignment="Right" Width="177" Height="34" Rows="1"/></Grid>
+                        <Grid Height="42" ToolTip="如果关屏后很快又亮起，可尝试延迟 400 毫秒广播一次关屏命令。"><TextBlock VerticalAlignment="Center" Text="关屏兼容模式"/><ToggleButton x:Name="UseBroadcast" HorizontalAlignment="Right" Click="BroadcastClick" AutomationProperties.Name="关屏兼容模式"/></Grid>
                         <Button x:Name="ManageScenes" Click="ManageScenesClick" Background="{DynamicResource Soft}" Height="36" Margin="0,4,0,6" Content="编辑场景与排序"/>
                         <Grid Height="45"><TextBlock VerticalAlignment="Center" Text="滚轮调节亮度"/><ToggleButton x:Name="Wheel" HorizontalAlignment="Right" Click="WheelClick" AutomationProperties.Name="滚轮调节亮度"/></Grid>
                         <Grid Height="45"><TextBlock VerticalAlignment="Center" Text="开机自动运行"/><ToggleButton x:Name="AutoStart" HorizontalAlignment="Right" Click="StartupClick" AutomationProperties.Name="开机自动运行"/></Grid>
