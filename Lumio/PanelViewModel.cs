@@ -35,7 +35,7 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private long? _deadline;
-    private bool _disposed, _awake, _refreshing, _refreshAgain;
+    private bool _disposed, _awake, _refreshing, _refreshAgain, _refreshPaused;
     private Display? _current;
     private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromMilliseconds(24) };
     private int _from, _to;
@@ -84,7 +84,7 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
     }
     private void CheckPendingRefresh()
     {
-        if (!_fade.IsEnabled && _refreshAgain && !Displays.Any(d => d.Writing))
+        if (!_refreshPaused && _refreshAgain && !BrightnessBusy)
         {
             _refreshAgain = false;
             _ = RefreshAsync(true);
@@ -94,6 +94,15 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
     {
         if (!_fade.IsEnabled) return;
         _fade.Stop(); SetLevel(_to);
+    }
+
+    internal bool BrightnessBusy => _refreshing || _fade.IsEnabled || Displays.Any(d => d.Writing);
+    internal bool RefreshPending => _refreshAgain;
+
+    internal void PauseRefresh(bool pause)
+    {
+        _refreshPaused = pause;
+        if (!pause) CheckPendingRefresh();
     }
 
     public List<Display> Displays { get; } = new();
@@ -235,13 +244,13 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
 
     public async Task RefreshAsync(bool topologyChanged = false)
     {
-        if (_disposed || _simulate) return;
-        if (_refreshing) { _refreshAgain |= topologyChanged; return; }
-        if (_fade.IsEnabled || Displays.Any(d => d.Writing))
+        if (_disposed) return;
+        if (_refreshPaused || BrightnessBusy)
         {
             _refreshAgain |= topologyChanged;
             return;
         }
+        if (_simulate) return;
         _refreshing = true; Changed(nameof(Ready));
         await _gate.WaitAsync();
         try

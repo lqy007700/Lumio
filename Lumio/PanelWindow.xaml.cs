@@ -22,6 +22,8 @@ internal partial class PanelWindow : Window
     private readonly Dictionary<int, BitmapImage> _images = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly DispatcherTimer _toast = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly ScreenOffGuard _screenOff;
+    private IntPtr _powerNotification;
     private long _end;
     private IInputElement? _previous;
     private readonly bool _simulate;
@@ -30,9 +32,24 @@ internal partial class PanelWindow : Window
     public PanelWindow(PanelViewModel vm, bool simulate = false)
     {
         _vm = vm; _simulate = simulate;
+        _screenOff = simulate
+            ? new ScreenOffGuard(() => true, () => null, vm.PauseRefresh)
+            : new ScreenOffGuard(() => Desktop.PowerOff(this), Desktop.LastInputTime, vm.PauseRefresh);
         InitializeComponent();
         VersionLabel.Text = $"Lumio  {typeof(App).Assembly.GetName().Version!.ToString(3)}";
-        SourceInitialized += (_, _) => Desktop.MakeToolWindow(new WindowInteropHelper(this).Handle, false);
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            Desktop.MakeToolWindow(handle, false);
+            if (!_simulate)
+                _powerNotification = Desktop.ObserveDisplayPower(handle, on =>
+                    Dispatcher.InvokeAsync(() => _screenOff.DisplayChanged(on)));
+        };
+        Closed += (_, _) =>
+        {
+            if (_powerNotification != 0) Desktop.UnregisterPowerSettingNotification(_powerNotification);
+            _screenOff.Cancel();
+        };
         DataContext = vm;
         EnableTrackDrag(BrightnessBar);
         EnableTrackDrag(WarmthBar);
@@ -82,6 +99,7 @@ internal partial class PanelWindow : Window
     }
     public void Open(bool settings)
     {
+        _screenOff.Cancel();
         var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
         ApplyTheme();
         Desktop.PlacePanel(this, screen);
@@ -218,6 +236,12 @@ internal partial class PanelWindow : Window
         { AutoStart.IsChecked = Preferences.AutoStart(); Warn("无法修改开机启动设置"); }
     }
     private void Quit(object sender, RoutedEventArgs e) { IsExiting = true; Application.Current.Shutdown(); }
+    internal void CancelScreenOff()
+    {
+        if (_timer.IsEnabled) CloseOverlay();
+        _screenOff.Cancel();
+    }
+
     private void StartCountdown(object sender, RoutedEventArgs e)
     {
         ShowDialogPanel(Countdown, "即将关闭所有显示器");
@@ -235,8 +259,18 @@ internal partial class PanelWindow : Window
     private void TurnOff(object sender, RoutedEventArgs e)
     {
         if (!_timer.IsEnabled || !_simulate && !IsActive) { CloseOverlay(); return; }
+        // Let the existing countdown timer drain any last scene fade or DDC transaction.
+        // Keep cancellation available, and never queue a late power-off behind a stuck driver.
+        if (_vm.BrightnessBusy)
+        {
+            var now = Environment.TickCount64;
+            _end = Math.Min(_end, now);
+            if (now - _end < 2000) { Seconds.Text = "正在准备"; return; }
+            CloseOverlay(); Warn("显示器仍在响应，请稍后重试"); return;
+        }
         if (_vm.Awake) _vm.Awake = false;
+        if (_vm.Awake) { CloseOverlay(); return; }
         Collapse();
-        if (!_simulate && !Desktop.PowerOff(this)) { Open(false); Warn("无法发送关屏请求"); }
+        if (!_screenOff.Request()) { Open(false); Warn("无法发送关屏请求"); }
     }
 }

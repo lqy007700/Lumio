@@ -156,7 +156,7 @@
                     <StackPanel x:Name="Countdown" Visibility="Collapsed">
                         <TextBlock x:Name="Seconds" FontSize="42" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="#FA8C30"/>
                         <TextBlock x:Name="PowerHint" Margin="0,2,0,18" TextAlignment="Center" Foreground="{DynamicResource Muted}"/>
-                        <UniformGrid Rows="1" Height="40"><Button x:Name="Cancel" Background="{DynamicResource Soft}" Content="取消" Click="Dismiss" Margin="0,0,5,0"/><Button Background="#2973D8" Foreground="White" Content="立即关闭" Click="TurnOff" Margin="5,0,0,0"/></UniformGrid>
+                        <UniformGrid Rows="1" Height="40"><Button x:Name="Cancel" Background="{DynamicResource Soft}" Content="取消" Click="Dismiss" Margin="0,0,5,0"/><Button x:Name="PowerOffNow" Background="#2973D8" Foreground="White" Content="立即关闭" Click="TurnOff" Margin="5,0,0,0"/></UniformGrid>
                     </StackPanel>
                 </StackPanel>
             </Border>

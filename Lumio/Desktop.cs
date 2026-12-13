@@ -16,6 +16,41 @@ internal static class Desktop
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
     [DllImport("kernel32.dll")] private static extern uint SetThreadExecutionState(uint flags);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] private static extern bool PostMessage(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("user32.dll")] private static extern IntPtr RegisterPowerSettingNotification(IntPtr window, in Guid setting, uint flags);
+    [DllImport("user32.dll")] internal static extern bool UnregisterPowerSettingNotification(IntPtr notification);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size, Time; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PowerSetting { public Guid Setting; public uint Length, State; }
+
+    private static readonly Guid SessionDisplayStatus = new("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5");
+    internal static uint? LastInputTime()
+    {
+        var info = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref info) ? info.Time : null;
+    }
+
+    internal static IntPtr ObserveDisplayPower(IntPtr window, Action<bool> onChanged)
+    {
+        var registration = RegisterPowerSettingNotification(window, SessionDisplayStatus, 0);
+        if (registration != 0) HwndSource.FromHwnd(window)!.AddHook(Receive);
+        return registration;
+
+        IntPtr Receive(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            const int WmPowerBroadcast = 0x218, PowerSettingChange = 0x8013;
+            if (message == WmPowerBroadcast && wParam == PowerSettingChange && lParam != 0)
+            {
+                var data = Marshal.PtrToStructure<PowerSetting>(lParam);
+                if (data.Setting == SessionDisplayStatus && data.Length == sizeof(uint) && data.State <= 1)
+                    onChanged(data.State == 1);
+            }
+            return 0;
+        }
+    }
 
     // ES_CONTINUOUS is thread-local. Both transitions must run on the dispatcher.
     internal static bool StayAwake(bool value) => SetThreadExecutionState(value ? 0x80000003u : 0x80000000u) != 0;

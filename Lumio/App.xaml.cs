@@ -22,6 +22,7 @@ public partial class App : Application
         // Lite setup probes the actual apphost before installing, without touching the tray or settings.
         if (e.Args is ["--check-runtime"]) { Shutdown(0); return; }
         if (e.Args is ["--self-test", var path]) { SmokeTest.Run(path); return; }
+        if (e.Args is ["--simulate", var output]) { SmokeTest.Run(output, readHardware: false); return; }
         bool background = Array.Exists(e.Args, s => s == "--background");
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Lumio.Open.987C2520", out bool first);
         if (!first) { if (!background) _show.Set(); Shutdown(); return; }
@@ -53,7 +54,12 @@ public partial class App : Application
     private void PreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.InvokeAsync(() => _panel?.ApplyTheme());
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) DisplaysChanged(sender, e);
+        if (e.Mode is PowerModes.Suspend or PowerModes.Resume)
+            Dispatcher.InvokeAsync(() =>
+            {
+                _panel?.CancelScreenOff();
+                if (e.Mode == PowerModes.Resume) _ = _vm?.RefreshAsync(true);
+            });
     }
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {

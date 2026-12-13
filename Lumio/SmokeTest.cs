@@ -15,7 +15,7 @@ namespace Lumio;
 // This diagnostic only reads real monitors. The panel runs against a simulated display.
 internal static class SmokeTest
 {
-    public static async void Run(string directory)
+    public static async void Run(string directory, bool readHardware = true)
     {
         Directory.CreateDirectory(directory);
         var log = Path.Combine(directory, "test.log");
@@ -50,7 +50,7 @@ internal static class SmokeTest
             filter.Close();
             using var service = new BrightnessService();
 
-            var found = await Task.Run(service.Discover);
+            var found = readHardware ? await Task.Run(service.Discover) : Array.Empty<BrightnessDevice>();
             foreach (var d in found) File.AppendAllText(log, $"READ  {d.Name}  {d.Value}%\n");
             Check(Forms.Screen.AllScreens.Length > 0, "screen enumeration");
             using var vm = new PanelViewModel(new Preferences { Theme = 0, Eye = true }, true);
@@ -142,15 +142,86 @@ internal static class SmokeTest
             vm.ApplyScene(3, false); vm.Select(screen);
             Check(vm.ActiveScene == 0 && vm.SceneModified && screen.Level == 54 && second.Level == 44, "per-display selection with global warmth and awake");
             vm.Displays.Remove(second);
+            vm.Awake = true;
             Click(panel.PowerButton); Capture("countdown"); Click(panel.Cancel);
-            Check(!panel.Overlay.IsVisible && panel.IsVisible, "cancel screen off");
+            Check(!panel.Overlay.IsVisible && panel.IsVisible && vm.Awake, "cancel screen off preserves keep-awake");
             Click(panel.PowerButton);
             for (int i = 0; i < 50 && panel.IsVisible; i++) await Task.Delay(100);
-            Check(!panel.IsVisible, "simulated screen-off countdown completes");
+            Check(!panel.IsVisible && !vm.Awake, "simulated screen-off countdown ends keep-awake");
+            await vm.RefreshAsync(true);
+            await vm.RefreshAsync(true);
+            Check(vm.RefreshPending, "display changes deferred while screen is off");
+            panel.CancelScreenOff();
+            Check(!vm.RefreshPending, "deferred refresh released on wake");
+            panel.Show();
+            screen.Writing = true;
+            Click(panel.PowerButton);
+            Click(panel.PowerOffNow);
+            Check(panel.IsVisible && panel.Countdown.IsVisible, "immediate off waits for pending brightness write");
+            Click(panel.Cancel);
+            screen.Writing = false;
+            await Task.Delay(350);
+            Check(panel.IsVisible && !panel.Countdown.IsVisible, "cancel during brightness write prevents delayed off");
+            screen.Writing = true;
+            Click(panel.PowerButton); Click(panel.PowerOffNow);
+            screen.Writing = false;
+            await Task.Delay(350);
+            Check(!panel.IsVisible, "immediate off completes after brightness write");
             panel.IsExiting = true; panel.Close();
+            await CheckScreenOff(Check);
             File.AppendAllText(log,"OK\n");
             Application.Current.Shutdown(0);
         }
         catch (Exception ex) { File.AppendAllText(log, ex.ToString()); Application.Current.Shutdown(1); }
+    }
+
+    private static async Task CheckScreenOff(Action<bool, string> check)
+    {
+        int sent = 0;
+        bool paused = false;
+        uint? input = 100;
+        var guard = new ScreenOffGuard(() => { sent++; return true; }, () => input, value => paused = value);
+        bool missingPaused = false;
+        int lateCount = 0;
+        var missing = new ScreenOffGuard(() => true, () => 100, value => missingPaused = value);
+        var late = new ScreenOffGuard(() => { lateCount++; return true; }, () => 100, _ => { });
+        missing.Request();
+        late.Request();
+        await late.DisplayChanged(false);
+        var timeout = Task.Delay(5300);
+
+        guard.Request();
+        await guard.DisplayChanged(true);
+        check(sent == 1 && paused, "ignore initial on notification without confirmed off");
+        await guard.DisplayChanged(false);
+        await Task.Delay(2500);
+        check(sent == 1 && paused, "no polling or retry while display is off");
+        await guard.DisplayChanged(true);
+        check(sent == 2 && paused, "unexpected wake after 2.5 seconds retries once");
+        await guard.DisplayChanged(false);
+        await guard.DisplayChanged(true);
+        check(sent == 2 && !paused, "repeated wakes do not loop");
+        guard.Request();
+        await guard.DisplayChanged(false);
+        var waking = guard.DisplayChanged(true);
+        input = 101;
+        await waking;
+        check(sent == 3 && !paused, "new input during wake cancels retry");
+        guard.Request();
+        await guard.DisplayChanged(false);
+        waking = guard.DisplayChanged(true);
+        guard.Cancel();
+        await waking;
+        check(sent == 4 && !paused, "reopening panel or resuming cancels retry");
+        input = null;
+        guard.Request();
+        await guard.DisplayChanged(false);
+        await guard.DisplayChanged(true);
+        check(sent == 5 && !paused, "unknown input state never retries");
+        var failed = new ScreenOffGuard(() => false, () => 100, value => paused = value);
+        check(!failed.Request() && !paused, "failed request releases refresh suppression");
+        await timeout;
+        await late.DisplayChanged(true);
+        check(lateCount == 1 && !missingPaused, "late wake and missing confirmation never retry");
     }
 }
