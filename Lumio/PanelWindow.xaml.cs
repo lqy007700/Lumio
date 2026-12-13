@@ -104,21 +104,22 @@ internal partial class PanelWindow : Window
         var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
         ApplyTheme();
         Desktop.PlacePanel(this, screen);
-        if (!IsVisible)
-        {
-            Show();
-            Desktop.PlacePanel(this, screen);
-            if (SystemParameters.ClientAreaAnimation)
-            {
-                var offset = new TranslateTransform(); Surface.RenderTransform = offset;
-                offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(7,0,TimeSpan.FromMilliseconds(165)) { DecelerationRatio = .9 });
-                Surface.BeginAnimation(OpacityProperty, new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(130)));
-            }
-        }
+        if (!IsVisible) ShowPanel(SystemParameters.ClientAreaAnimation);
         Activate();
         if (settings) ShowSettings(this, new());
         else { CloseOverlay(); BrightnessBar.Focus(); }
         _ = _vm.RefreshAsync();
+    }
+    internal void ShowPanel(bool animate)
+    {
+        // A reused transparent window can expose its last frame as soon as Show runs.
+        // Keep opacity stable and prepare the short slide before the first frame.
+        var offset = new TranslateTransform();
+        Surface.RenderTransform = offset;
+        if (animate)
+            offset.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(7, 0, TimeSpan.FromMilliseconds(165))
+                { DecelerationRatio = .9, FillBehavior = FillBehavior.Stop });
+        Show();
     }
     public void Collapse()
     {

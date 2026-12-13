@@ -17,6 +17,21 @@
             <Border.Effect><DropShadowEffect ShadowDepth="4" Direction="270" Color="#132648" BlurRadius="18" Opacity="0.24"/></Border.Effect>
         </Border>
         <Grid x:Name="Home" Margin="13">
+            <Grid.Resources>
+                <!-- Keep cached controls visually stable while hardware input is locked. -->
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding HasDisplay}" Value="True"/>
+                                <Condition Binding="{Binding Ready}" Value="False"/>
+                                <Condition Binding="{Binding IsEnabled, ElementName=Home}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Opacity" Value="1"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="183"/><RowDefinition Height="10"/><RowDefinition Height="42"/><RowDefinition Height="10"/><RowDefinition Height="117"/><RowDefinition Height="10"/><RowDefinition Height="48"/></Grid.RowDefinitions>
             <Grid x:Name="Hero" PreviewMouseWheel="AdjustWheel">
                 <Grid.Clip><RectangleGeometry Rect="0,0,356,183" RadiusX="17" RadiusY="17"/></Grid.Clip>

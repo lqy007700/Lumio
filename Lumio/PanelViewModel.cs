@@ -108,6 +108,7 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
     public List<Display> Displays { get; } = new();
     public string DisplayName => _current?.Label ?? "正在检测显示器…";
     public bool Ready => _current != null && !_refreshing;
+    public bool HasDisplay => _current != null;
     public string ToolTip => _current == null ? "Lumio" : $"Lumio · {DisplayName}  {Brightness}%";
     public int Brightness
     {
@@ -192,6 +193,7 @@ internal sealed class PanelViewModel : INotifyPropertyChanged, IDisposable
         if (display != null && !Displays.Contains(display)) return;
         FinishFade();
         _current = display;
+        Changed(nameof(HasDisplay));
         Changed(nameof(ActiveScene));
         if (display != null && display.Id != Prefs.LastDisplay) { Prefs.LastDisplay = display.Id; SaveLater(); }
         Changed(nameof(DisplayName)); Changed(nameof(Brightness)); Changed(nameof(Ready));

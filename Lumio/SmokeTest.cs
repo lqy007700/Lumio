@@ -17,6 +17,17 @@ namespace Lumio;
 // This diagnostic only reads real monitors. The panel runs against a simulated display.
 internal static class SmokeTest
 {
+    private sealed class RefreshSnapshot(PanelViewModel vm)
+    {
+        public bool HasDisplay => true;
+        public bool Ready => false;
+        public string DisplayName => vm.DisplayName;
+        public string WarmLabel => vm.WarmLabel;
+        public string TimeLabel => vm.TimeLabel;
+        public int Brightness { get; set; } = vm.Brightness;
+        public bool Eye { get; set; } = vm.Eye;
+        public bool Awake { get; set; } = vm.Awake;
+    }
     internal static async void VerifyRelease(string folder)
     {
         try
@@ -75,9 +86,25 @@ internal static class SmokeTest
             var screen = new Display(Forms.Screen.AllScreens[0], null, 1) { Level = 72 };
             vm.Displays.Add(screen); vm.Select(screen);
             var panel = new PanelWindow(vm, true) { Left = -30000, Top = -30000, ShowActivated = false };
-            panel.Show();
+            panel.ShowPanel(true);
+            Check(panel.Surface.Opacity == 1 && panel.Surface.RenderTransform is TranslateTransform, "opening starts fully opaque with slide prepared");
+            panel.Collapse();
+            panel.ShowPanel(false);
+            Check(panel.Surface.Opacity == 1 && !panel.Surface.RenderTransform.HasAnimatedProperties, "rapid reopen respects disabled animation");
+            panel.Collapse();
+            panel.ShowPanel(true);
             await Task.Delay(220);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(panel.Surface.Opacity == 1 && panel.Surface.RenderTransform.Value.OffsetY == 0, "slide finishes without a fade");
+            panel.Home.DataContext = new RefreshSnapshot(vm);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(!panel.SceneStrip.Children[0].IsEnabled && panel.SceneStrip.Children[0].Opacity == 1, "cached scene buttons stay opaque while input is locked");
+            var less = (Button)((Grid)panel.BrightnessBar.Parent).Children[0];
+            Check(!panel.ScreenButton.IsEnabled && panel.ScreenButton.Opacity == 1 && !less.IsEnabled && less.Opacity == 1,
+                "display and brightness buttons stay opaque during discovery");
+            panel.Home.ClearValue(FrameworkElement.DataContextProperty);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(panel.ScreenButton.IsEnabled && less.IsEnabled && panel.SceneStrip.IsEnabled, "controls unlock after discovery");
             void Capture(string name)
             {
                 panel.UpdateLayout();
